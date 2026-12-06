@@ -392,4 +392,40 @@ describe('BaleNotificationService', () => {
 
     expect(baleClient.broadcastToAdmins).not.toHaveBeenCalled();
   });
+
+  it('اعلان «بازپرداخت مشتری در انتظار واریز دستی» با مشتری، سالن و مبلغ ارسال می‌شود', async () => {
+    const { service, baleClient } = buildSetup(true);
+
+    await service.notifyCustomerRefundQueued({
+      customerUserId: 10,
+      barberUserId: 10,
+      bookingId: 'bk-7',
+      paymentId: 'pay-7',
+      amount: 110_000,
+    });
+
+    expect(baleClient.broadcastToAdmins).toHaveBeenCalledTimes(1);
+    const sentText = baleClient.broadcastToAdmins.mock.calls[0][0] as string;
+    expect(sentText).toContain('بازپرداخت مشتری در انتظار واریز دستی');
+    expect(sentText).toContain('علی رضایی');
+    expect(sentText).toContain('۰۹۱۲۱۱۱۲۲۳۳');
+    expect(sentText).toContain('پیرایش رویال');
+    expect(sentText).toContain('۱۱۰,۰۰۰ تومان');
+    expect(sentText).toContain('bk-7');
+    expect(sentText).toContain('pay-7');
+    // یادآوریِ اینکه این پول باید دستی واریز شود
+    expect(sentText).toContain('هنوز دستی واریز نشده');
+  });
+
+  it('وقتی ربات بله غیرفعال است، اعلان بازپرداخت مشتری ارسال نمی‌شود', async () => {
+    const { service, baleClient } = buildSetup(false);
+
+    await service.notifyCustomerRefundQueued({
+      customerUserId: 10,
+      bookingId: 'bk-8',
+      amount: 50_000,
+    });
+
+    expect(baleClient.broadcastToAdmins).not.toHaveBeenCalled();
+  });
 });

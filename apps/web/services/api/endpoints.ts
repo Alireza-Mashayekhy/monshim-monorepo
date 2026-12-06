@@ -67,6 +67,16 @@ export const endpoints = {
     group: (id: string) => `/club/groups/${id}`,
     customers: '/club/customers',
     customer: (id: string) => `/club/customers/${id}`,
+    campaigns: '/club/campaigns',
+    campaign: (id: string) => `/club/campaigns/${id}`,
+  },
+
+  adminSmsCampaigns: {
+    list: '/admin/sms-campaigns',
+    detail: (id: string) => `/admin/sms-campaigns/${id}`,
+    approve: (id: string) => `/admin/sms-campaigns/${id}/approve`,
+    reject: (id: string) => `/admin/sms-campaigns/${id}/reject`,
+    retry: (id: string) => `/admin/sms-campaigns/${id}/retry`,
   },
 
   services: {

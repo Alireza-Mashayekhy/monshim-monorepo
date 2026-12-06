@@ -1,6 +1,6 @@
 'use client';
 
-import { KeyRound, Pause, Play, Search, Trash2 } from 'lucide-react';
+import { KeyRound, Pause, Play, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { PublicPageSetup } from '@/components/admin/providers/public-page-setup';
@@ -8,6 +8,13 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import CustomPagination from '@/components/shared/custom-pagination';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -24,7 +31,12 @@ import {
   useRestoreBarberAccount,
   useSetBarberActive,
 } from '@/services/features/barber/admin.hooks';
-import type { BarberResponse } from '@/services/features/barber/types';
+import type {
+  BarberManagementApprovalFilter,
+  BarberManagementDisplayFilter,
+  BarberResponse,
+} from '@/services/features/barber/types';
+import { useCityList, useProvinceList } from '@/services/features/locations/hooks';
 import type { PublicPageSubscriptionStatus } from '@/services/features/public-page/types';
 import type {
   SmsSubscriptionDisplayStatus,
@@ -35,6 +47,12 @@ type BarberAction =
   | { type: 'deactivate' | 'activate'; barber: BarberResponse }
   | { type: 'restore-account'; barber: BarberResponse }
   | { type: 'delete'; barber: BarberResponse };
+
+/**
+ * مقدار «بدون فیلتر» در Select ها — قرارداد `ALL_FILTERS` همان صفحات
+ * withdrawals/transactions است. پارامتر معادل ارسال نمی‌شود.
+ */
+const ALL_FILTERS = 'all';
 
 function formatFaDate(iso: string) {
   return toPersianDigits(new Date(iso).toLocaleDateString('fa-IR'));
@@ -199,18 +217,76 @@ function renderPublicPageSubscription(
 export default function AdminBarbersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [provinceFilter, setProvinceFilter] = useState(ALL_FILTERS);
+  const [cityFilter, setCityFilter] = useState(ALL_FILTERS);
+  const [displayFilter, setDisplayFilter] = useState(ALL_FILTERS);
+  const [approvalFilter, setApprovalFilter] = useState(ALL_FILTERS);
   const [action, setAction] = useState<BarberAction | null>(null);
   const debouncedSearch = useDebounce(search, 400);
+
+  const provinceId =
+    provinceFilter === ALL_FILTERS ? undefined : Number(provinceFilter);
+  const cityId = cityFilter === ALL_FILTERS ? undefined : Number(cityFilter);
+  const display =
+    displayFilter === ALL_FILTERS
+      ? undefined
+      : (displayFilter as BarberManagementDisplayFilter);
+  const approval =
+    approvalFilter === ALL_FILTERS
+      ? undefined
+      : (approvalFilter as BarberManagementApprovalFilter);
+
+  // استان‌ها/شهرها از همان API عمومی لوکیشن؛ شهر فقط بعد از انتخاب استان
+  // (آدرس `provinces/:id/cities`) قابل انتخاب می‌شود.
+  const { data: provinces } = useProvinceList();
+  const { data: cities } = useCityList(provinceId ?? null);
+
+  const hasActiveFilters =
+    provinceFilter !== ALL_FILTERS ||
+    cityFilter !== ALL_FILTERS ||
+    displayFilter !== ALL_FILTERS ||
+    approvalFilter !== ALL_FILTERS;
 
   const { data, isLoading, isError } = useAdminBarberManagementList({
     page,
     limit: 10,
     search: debouncedSearch,
+    provinceId,
+    cityId,
+    display,
+    approval,
   });
   const setBarberActive = useSetBarberActive();
   const restoreBarberAccount = useRestoreBarberAccount();
   const deleteBarber = useDeleteBarberProfile();
   const barbers = data?.data ?? [];
+
+  /** هر تغییر فیلتر → برگشت به صفحهٔ اول (فهرست فرق می‌کند). */
+  const handleProvinceChange = (value: string) => {
+    setProvinceFilter(value);
+    // شهرِ انتخابی با استان جدید اعتبار ندارد و باید دوباره انتخاب شود.
+    setCityFilter(ALL_FILTERS);
+    setPage(1);
+  };
+  const handleCityChange = (value: string) => {
+    setCityFilter(value);
+    setPage(1);
+  };
+  const handleDisplayChange = (value: string) => {
+    setDisplayFilter(value);
+    setPage(1);
+  };
+  const handleApprovalChange = (value: string) => {
+    setApprovalFilter(value);
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setProvinceFilter(ALL_FILTERS);
+    setCityFilter(ALL_FILTERS);
+    setDisplayFilter(ALL_FILTERS);
+    setApprovalFilter(ALL_FILTERS);
+    setPage(1);
+  };
   const actionPending =
     action?.type === 'delete'
       ? deleteBarber.isPending
@@ -285,6 +361,90 @@ export default function AdminBarbersPage() {
             aria-label="جست‌وجوی آرایشگرها"
           />
         </div>
+      </div>
+
+      {/*
+        فیلترهای فهرست: استان → شهر (آبشاری)، وضعیت نمایش و وضعیت پروفایل.
+        همه سمت سرور اعمال می‌شوند (پارامترهای management)؛ شهر تا انتخاب
+        استان غیرفعال است چون لیست شهرها به استان وابسته است.
+      */}
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-white p-3">
+        <div className="w-full sm:w-44">
+          <Select value={provinceFilter} onValueChange={handleProvinceChange}>
+            <SelectTrigger className="w-full bg-white" aria-label="فیلتر استان">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_FILTERS}>همه استان‌ها</SelectItem>
+              {(provinces?.data ?? []).map(province => (
+                <SelectItem key={province.id} value={String(province.id)}>
+                  {province.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="w-full sm:w-44">
+          <Select
+            value={cityFilter}
+            onValueChange={handleCityChange}
+            disabled={!provinceId}
+          >
+            <SelectTrigger className="w-full bg-white" aria-label="فیلتر شهر">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_FILTERS}>همه شهرها</SelectItem>
+              {(cities?.data ?? []).map(city => (
+                <SelectItem key={city.id} value={String(city.id)}>
+                  {city.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="w-full sm:w-44">
+          <Select value={displayFilter} onValueChange={handleDisplayChange}>
+            <SelectTrigger
+              className="w-full bg-white"
+              aria-label="فیلتر وضعیت نمایش"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_FILTERS}>همه وضعیت‌های نمایش</SelectItem>
+              <SelectItem value="active">فعال</SelectItem>
+              <SelectItem value="inactive">غیرفعال</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="w-full sm:w-44">
+          <Select value={approvalFilter} onValueChange={handleApprovalChange}>
+            <SelectTrigger
+              className="w-full bg-white"
+              aria-label="فیلتر وضعیت پروفایل"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_FILTERS}>
+                همه وضعیت‌های پروفایل
+              </SelectItem>
+              <SelectItem value="approved">تاییدشده</SelectItem>
+              <SelectItem value="unapproved">تاییدنشده</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {hasActiveFilters && (
+          <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+            <X className="ml-1 size-3.5" />
+            پاک کردن فیلترها
+          </Button>
+        )}
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-white">

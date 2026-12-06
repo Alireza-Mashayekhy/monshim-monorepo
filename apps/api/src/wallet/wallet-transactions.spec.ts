@@ -67,12 +67,13 @@ describe('WalletService.getTransactions (امور مالی آرایشگر)', () 
       { failedStatus: TransactionStatus.FAILED },
     );
 
-    // کسر کیف پول آرایشگر بابت لغو رزرو پنهان می‌شود
+    // کسر بابت لغو رزرو اکنون نمایش داده می‌شود (صفحهٔ مالی کنارش توضیح
+    // قرمز «بابت لغو رزرو از حساب شما کم شده» را می‌گذارد)
     const cancellationFilter = qb.andWhere.mock.calls.find(
       ([sql]: [string]) =>
         typeof sql === 'string' && sql.includes('cancellationDebitPrefix'),
     );
-    expect(cancellationFilter).toBeTruthy();
+    expect(cancellationFilter).toBeUndefined();
 
     // واریز درآمد رزرو فقط با پرداخت موفقِ برگشت‌نخوردهٔ درگاه معتبر است
     const creditFilter = qb.andWhere.mock.calls.find(

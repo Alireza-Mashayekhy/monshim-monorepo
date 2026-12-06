@@ -6,6 +6,14 @@ import type { SmsSubscriptionStatus } from '../subscription/types';
 
 export type BarberPendingStatus = 'none' | 'pending' | 'rejected';
 
+/**
+ * فیلترهای فهرست مدیریت آرایشگرها (پنل ادمین) — با مقادیر
+ * `BarberManagementQueryDto` سمت سرور یکی است. مقدار خالی در URL معادل
+ * «فیلتر پاک‌شده» است و پارامتر ارسال نمی‌شود.
+ */
+export type BarberManagementDisplayFilter = 'active' | 'inactive';
+export type BarberManagementApprovalFilter = 'approved' | 'unapproved';
+
 export interface ApprovedProfileSnapshot {
   fullName: string;
   salonName: string;

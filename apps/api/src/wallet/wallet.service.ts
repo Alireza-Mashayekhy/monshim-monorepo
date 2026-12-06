@@ -107,8 +107,9 @@ export class WalletService {
    * قاعدهٔ نمایش عمداً همان قاعدهٔ گزارش مالی ادمین است: «فقط پولی که واقعاً
    * از درگاه وارد شده و نزد ما مانده است». بنابراین:
    *   • تراکنش‌های ناموفق نمایش داده نمی‌شوند.
-   *   • «کسر کیف پول آرایشگر بابت لغو رزرو» حذف می‌شود؛ چون قرینهٔ واریزی
-   *     است که خودش برنگشته و نمایش آن آرایشگر را گمراه می‌کند.
+   *   • «کسر کیف پول آرایشگر بابت لغو رزرو» نمایش داده می‌شود (شفافیتِ
+   *     بدهی لغو)؛ صفحهٔ مالی کنارش می‌نویسد «بابت لغو رزرو از حساب شما
+   *     کم شده» و هرگز متنِ «در انتظار واریز دستی» را نشان نمی‌دهد.
    *   • واریز «درآمد رزرو نوبت» فقط وقتی می‌ماند که به یک پرداخت موفق و
    *     برگشت‌نخوردهٔ درگاه وصل باشد. درآمد رزرو دستی/پرداخت‌نشده، درآمدی
    *     نیست که واقعاً پولی وارد سیستم کرده باشد.
@@ -136,10 +137,6 @@ export class WalletService {
       .andWhere('transaction.status != :failedStatus', {
         failedStatus: TransactionStatus.FAILED,
       })
-      .andWhere(
-        '(transaction.description IS NULL OR transaction.description NOT LIKE :cancellationDebitPrefix)',
-        { cancellationDebitPrefix: `${BARBER_CANCELLATION_DEBIT_PREFIX}%` },
-      )
       .andWhere(
         `(
           COALESCE(transaction.description, '') NOT LIKE :bookingCreditPattern

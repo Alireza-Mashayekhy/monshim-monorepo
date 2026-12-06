@@ -197,7 +197,10 @@ export function ContactInfoDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[88dvh]">
+      {/* ارتفاع از `overlay-fit` (`--vvh`) می‌آید تا هنگام باز شدن کیبورد
+          با viewport بصری هم‌اندازه بماند؛ `max-height` دستی قبلی با آن
+          تداخل داشت و در موبایل قابل‌پیش‌بینی نبود. */}
+      <DrawerContent>
         <DrawerHeader>
           <DrawerTitle className="text-center">
             راه‌های ارتباطی و مسیریابی

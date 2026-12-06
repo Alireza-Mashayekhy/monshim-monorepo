@@ -21,7 +21,11 @@ export default function BottomNavigation({ moreOpen, onMoreClick }: Props) {
     moreOpen || moreMenuRoutes.some(r => isRouteActive(pathname, r.href));
 
   return (
-    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-50 px-3 pb-3">
+    // `env(safe-area-inset-bottom)`: در آیفون‌های دارای Home Indicator،
+    // نوار پایین باید بالای ناحیهٔ ایمن بنشیند تا با ژست‌ها همپوشانی نداشته
+    // باشد. صفحات با کلاس `safe-bottom` (env + 88px) فضای لازم زیر محتوا
+    // را از قبل رزرو کرده‌اند.
+    <nav className="lg:hidden fixed bottom-0 inset-x-0 z-50 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
       <div className="h-[68px] rounded-2xl bg-white/95 border shadow-[0_8px_30px_rgba(0,0,0,0.08)]">
         <div className="grid grid-cols-5 h-full">
           {bottomNavRoutes.map(item => {

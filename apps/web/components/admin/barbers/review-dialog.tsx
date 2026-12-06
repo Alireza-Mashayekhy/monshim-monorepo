@@ -84,7 +84,7 @@ export function BarberReviewDialog({ barberId, open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditReview

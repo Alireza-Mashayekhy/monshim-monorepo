@@ -10,6 +10,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosError } from 'axios';
 import { SMS_PARAM_MAX_LENGTH } from 'src/common/constants/constants';
+import {
+  isValidIranMobile,
+  normalizeIranMobile,
+} from 'src/common/utils/phone.util';
 
 interface VerifyParameter {
   name: string;
@@ -33,6 +37,7 @@ export class SmsIrService {
   private readonly apiKey: string;
   private readonly verifyUrl: string;
   private readonly templateId: number;
+  private readonly lineNumber: number;
 
   constructor(private configService: ConfigService) {
     this.apiKey = this.configService.get<string>('SMS_IR_API_KEY', '');
@@ -41,6 +46,10 @@ export class SmsIrService {
       'https://api.sms.ir/v1/send/verify',
     );
     this.templateId = this.configService.get<number>('SMS_IR_TEMPLATE_ID', 0);
+    // شماره خط برای «ارسال گروهی» (bulk) — در .env به صورت رشته می‌آید.
+    this.lineNumber = Number(
+      this.configService.get<string | number>('SMS_IR_LINE_NUMBER', 0),
+    );
   }
 
   /**
@@ -159,6 +168,125 @@ export class SmsIrService {
     const { messageId, cost } = response.data.data;
 
     return { messageId, cost };
+  }
+
+  /**
+   * ارسال گروهی (bulk) یک متن پیامک به چند شماره — مستندات SMS.ir:
+   * `POST /v1/send/bulk` با `lineNumber`، `messageText`، `mobiles`
+   * (حداکثر ۱۰۰ شماره) و `sendDateTime` اختیاری (unix time).
+   *
+   * برخلاف `sendTemplate` که در نبود API Key فقط لاگ می‌کند (پیامک‌های
+   * جانبی مثل یادآوری)، این متد مسیر «تأییدشده توسط ادمین» است؛ نبودِ
+   * تنظیمات یا خطای سرویس باید با خطای روشن به وضعیت کمپین برگردد، نه
+   * ارسالِ بی‌صدا یا ثبتِ جعلیِ «ارسال شد».
+   */
+  async sendBulk(input: {
+    messageText: string;
+    mobiles: string[];
+    /** زمان ارسال زمان‌بندی‌شده؛ خالی = ارسال در لحظه. */
+    sendDateTime?: Date | null;
+  }): Promise<{ packId: string; messageIds: number[]; cost: number }> {
+    if (!this.apiKey) {
+      throw new BadGatewayException(
+        'SMS_IR_API_KEY تنظیم نشده است؛ ارسال گروهی ممکن نیست',
+      );
+    }
+    if (!this.lineNumber) {
+      throw new BadGatewayException(
+        'شماره خط پیامک (SMS_IR_LINE_NUMBER) در سرور تنظیم نشده است',
+      );
+    }
+
+    const messageText = input.messageText?.trim();
+    if (!messageText) {
+      throw new BadRequestException('متن پیامک خالی است');
+    }
+
+    const mobiles = (input.mobiles ?? []).map(mobile => {
+      const normalized = normalizeIranMobile(mobile);
+      return typeof normalized === 'string' ? normalized : '';
+    });
+    if (!mobiles.length) {
+      throw new BadRequestException('لیست شماره‌های گیرنده خالی است');
+    }
+    // سقف مستندات SMS.ir برای هر درخواست bulk
+    if (mobiles.length > 100) {
+      throw new BadRequestException(
+        'حداکثر ۱۰۰ شماره در هر درخواست ارسال گروهی مجاز است',
+      );
+    }
+    const invalid = mobiles.filter(mobile => !isValidIranMobile(mobile));
+    if (invalid.length) {
+      throw new BadRequestException(
+        `شماره نامعتبر در لیست گیرنده‌ها: ${invalid.slice(0, 3).join('، ')}`,
+      );
+    }
+
+    const payload: Record<string, unknown> = {
+      lineNumber: this.lineNumber,
+      messageText,
+      mobiles,
+    };
+    if (input.sendDateTime) {
+      payload.sendDateTime = Math.floor(input.sendDateTime.getTime() / 1000);
+    }
+
+    let response: {
+      data?: SmsIrResponseBody & {
+        data?: {
+          packId?: string;
+          messageIds?: number[];
+          cost?: number;
+        };
+      };
+    };
+
+    try {
+      response = await axios.post('https://api.sms.ir/v1/send/bulk', payload, {
+        timeout: SMS_REQUEST_TIMEOUT_MS,
+        headers: {
+          'X-API-KEY': this.apiKey,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+      });
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+
+      if (error instanceof AxiosError) {
+        const body = error.response?.data as SmsIrResponseBody | undefined;
+        this.logger.error(
+          `sms.ir bulk failed (http=${error.response?.status ?? 'no-response'}, status=${
+            body?.status ?? '-'
+          }): ${body?.message ?? error.message}`,
+        );
+        throw new BadGatewayException(
+          'ارتباط با سرویس پیامک برقرار نشد. لطفاً بعداً تلاش کنید',
+        );
+      }
+      this.logger.error(`unexpected sms.ir bulk error: ${String(error)}`);
+      throw new InternalServerErrorException(
+        'خطای ناشناخته در ارسال پیامک رخ داد',
+      );
+    }
+
+    if (response.data?.status !== 1 || !response.data.data) {
+      this.logger.error(
+        `sms.ir bulk rejected (status=${response.data?.status ?? '-'}): ${
+          response.data?.message ?? 'unknown error'
+        }`,
+      );
+      throw new BadGatewayException(
+        'ارسال گروهی پیامک با خطا مواجه شد. لطفاً بعداً تلاش کنید',
+      );
+    }
+
+    const { packId, messageIds, cost } = response.data.data;
+    if (!packId || !Array.isArray(messageIds)) {
+      throw new BadGatewayException('پاسخ سرویس پیامک ناقص بود؛ ارسال ثبت نشد');
+    }
+
+    return { packId, messageIds, cost: Number(cost ?? 0) };
   }
 
   /** یکسان‌سازی مقادیر پارامترها: حذف فاصله‌های اضافی و تبدیل به رشته */

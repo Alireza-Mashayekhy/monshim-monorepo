@@ -98,7 +98,10 @@ export function TicketChat({ ticketId, onBack }: TicketChatProps) {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-5rem)]">
+    // `--vvh` (ارتفاع viewport بصری) به‌جای `100dvh`: با باز شدن کیبورد
+    // جمع می‌شود تا نوار پیام همیشه بالای کیبورد بماند؛ `dvh` فقط
+    // نوار آدرس مرورگر را دنبال می‌کند و کیبورد را نه.
+    <div className="flex flex-col h-[calc(var(--vvh,100dvh)-5rem)]">
       {/* هدر گفتگو */}
       <div className="bg-white border-b border-gray-100 px-3 py-3 flex items-center gap-2 shrink-0">
         <button

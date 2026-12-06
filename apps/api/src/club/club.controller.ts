@@ -19,13 +19,18 @@ import { ClubService } from './club.service';
 import { ClubCustomerQueryDto } from './dto/club-customer-query.dto';
 import { CreateClubCustomerDto } from './dto/create-club-customer.dto';
 import { CreateCustomerGroupDto } from './dto/create-customer-group.dto';
+import { CreateSmsCampaignDto } from './dto/create-sms-campaign.dto';
 import { UpdateClubCustomerDto } from './dto/update-club-customer.dto';
+import { SmsCampaignService } from './sms-campaign.service';
 
 @Controller('club')
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(Role.Barber, Role.Admin)
 export class ClubController {
-  constructor(private readonly clubService: ClubService) {}
+  constructor(
+    private readonly clubService: ClubService,
+    private readonly smsCampaignService: SmsCampaignService,
+  ) {}
 
   @Get('groups')
   listGroups(@Req() req: any) {
@@ -64,5 +69,24 @@ export class ClubController {
   @Delete('customers/:id')
   removeCustomer(@Req() req: any, @Param('id') id: string) {
     return this.clubService.removeCustomer(req.user.id, id);
+  }
+
+  /* ─────────── ارسال گروهی پیامک (در انتظار تأیید ادمین) ─────────── */
+
+  @Get('campaigns')
+  listSmsCampaigns(@Req() req: any) {
+    return this.smsCampaignService.listMine(req.user.id);
+  }
+
+  /** فقط آرایشگر می‌تواند کمپین ثبت کند (نه ادمینِ بدون پروفایل). */
+  @Post('campaigns')
+  @Roles(Role.Barber)
+  createSmsCampaign(@Req() req: any, @Body() dto: CreateSmsCampaignDto) {
+    return this.smsCampaignService.submit(req.user.id, dto);
+  }
+
+  @Get('campaigns/:id')
+  getSmsCampaign(@Req() req: any, @Param('id') id: string) {
+    return this.smsCampaignService.findOneForUser(id, req.user);
   }
 }

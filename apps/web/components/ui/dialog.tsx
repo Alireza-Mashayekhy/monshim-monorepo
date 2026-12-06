@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { useKeyboardCloseFix } from '@/hooks/use-keyboard-close-fix';
 import { cn } from '@/lib/utils';
 
 function Dialog({
@@ -51,14 +52,36 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  ref: forwardedRef,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
 }) {
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
+  // هنگام بسته شدن کیبورد موبایل، اگر مرورگر (معروف است iOS) صفحه را
+  // هنگام فوکوس روی ورودی‌های دیالوگ جابه‌جا کرده و جا گذاشته باشد،
+  // به موقعیت قبل برمی‌گرداند — دقیقاً همان رفتاری که Drawer/Sheet دارند.
+  useKeyboardCloseFix(contentRef);
+
+  const setRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      contentRef.current = node;
+
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if (forwardedRef) {
+        (forwardedRef as React.RefObject<HTMLDivElement | null>).current = node;
+      }
+    },
+    [forwardedRef],
+  );
+
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={setRef}
         data-slot="dialog-content"
         className={cn(
           'fixed overlay-center start-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] overlay-fit -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 gap-4 overflow-x-hidden overflow-y-auto overscroll-contain rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',

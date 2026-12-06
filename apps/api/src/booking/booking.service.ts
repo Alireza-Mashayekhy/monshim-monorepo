@@ -676,6 +676,14 @@ export class BookingsService {
         );
       }
 
+      const queuedCustomerRefunds: Array<{
+        customerUserId: number;
+        barberUserId: number;
+        bookingId: string;
+        paymentId: string;
+        amount: number;
+      }> = [];
+
       if (paidPayments.length) {
         const barberUserId = initialBooking.barber?.userId;
         if (!barberUserId) {
@@ -701,6 +709,13 @@ export class BookingsService {
                 customerRefundAmount: customerRefund,
               },
             );
+            queuedCustomerRefunds.push({
+              customerUserId: booking.customerId,
+              barberUserId,
+              bookingId: id,
+              paymentId: payment.id,
+              amount: customerRefund,
+            });
           }
         }
       }
@@ -720,6 +735,12 @@ export class BookingsService {
       }
       await bookingRepo.save(changedBookings);
       await queryRunner.commitTransaction();
+
+      // اعلان بله بعد از commit: بازپرداخت‌هایی که در صف واریز دستی مشتری
+      // قرار گرفتند تا ادمین بداند «باید بپردازیم».
+      for (const refund of queuedCustomerRefunds) {
+        void this._baleNotificationService?.notifyCustomerRefundQueued(refund);
+      }
 
       for (const bookingId of canceledBookingIds) {
         if (targetStatus === BookingStatus.REJECTED) {

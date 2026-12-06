@@ -30,14 +30,21 @@ export default function UserLayoutClient({
   return (
     <div className="min-h-screen flex justify-center w-full">
       <div className="w-full shadow-xl min-h-screen relative flex flex-col">
-        <div className={`flex-1 overflow-y-auto ${showNav ? 'pb-20' : ''}`}>
+        {/* `env(safe-area-inset-bottom)`: فضای زیر محتوا و موقعیت نوار پایین
+            و دکمهٔ پشتیبانی با ناحیهٔ ایمن آیفون جمع می‌شود؛ در دستگاه‌های
+            بدون بریدگی برابر همان مقادیر قبلی است. */}
+        <div
+          className={`flex-1 overflow-y-auto ${
+            showNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))]' : ''
+          }`}
+        >
           {children}
         </div>
 
         {showNav && !isActive('/panel/support') && (
           <Link href="/panel/support">
             <button
-              className="fixed bottom-24 right-4 z-40 bg-white text-primary-600 p-3 rounded-xl shadow-lg border border-primary-100 active:scale-95 transition-transform"
+              className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-4 z-40 bg-white text-primary-600 p-3 rounded-xl shadow-lg border border-primary-100 active:scale-95 transition-transform"
               title="پشتیبانی آنلاین"
             >
               <Headphones size={24} />
@@ -46,7 +53,7 @@ export default function UserLayoutClient({
         )}
 
         {showNav && (
-          <div className="fixed bottom-4 w-[calc(100vw-32px)] left-4 right-4 bg-white border border-border rounded-xl p-2 flex justify-between items-center z-50">
+          <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] w-[calc(100vw-32px)] left-4 right-4 bg-white border border-border rounded-xl p-2 flex justify-between items-center z-50">
             <Link
               href="/panel/home"
               className={`flex flex-col items-center gap-1 transition-all w-17 ${
