@@ -84,8 +84,11 @@ export default function Search() {
             right: 0,
             bottom: 0,
             width: '100vw',
-            height: '100vh',
-            minHeight: '100vh',
+            // `--vvh` به‌جای `100vh`: با باز شدن کیبورد با viewport بصری
+            // جمع می‌شود تا فیلد جستجو زیر کیبورد نرود. در دسکتاپ
+            // برابر همان ارتفاع پنجره است.
+            height: 'var(--vvh, 100dvh)',
+            minHeight: 'var(--vvh, 100dvh)',
             paddingTop: '5rem', // instead of pt-24 for better control
             animation: isClosing
               ? 'flyUp 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards'

@@ -90,7 +90,9 @@ export function NewTicketDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-md rounded-3xl p-5 max-h-[90dvh] overflow-y-auto">
+      {/* `max-height` دستی حذف شد: `overlay-fit` (مبتنی بر `--vvh`) ارتفاع را
+          می‌سنجد و هنگام باز شدن کیبورد با viewport بصری جمع می‌شود. */}
+      <DialogContent className="max-w-md rounded-3xl p-5 overflow-y-auto">
         <DialogHeader>
           <div className="flex justify-between items-start gap-2">
             <div>

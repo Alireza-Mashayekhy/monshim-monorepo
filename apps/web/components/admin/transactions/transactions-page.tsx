@@ -10,6 +10,7 @@ import {
   CreditCard,
   Download,
   Eye,
+  HandCoins,
   Search,
   Wallet,
   X,
@@ -336,6 +337,20 @@ export default function AdminTransactionsPage() {
       caption: 'مجموع کمیسیون + فروش اشتراک + فروش صفحه اختصاصی',
       icon: BadgePercent,
       tone: 'violet' as const,
+    },
+    {
+      title: 'پرداختی به مشتریان',
+      amount: summary?.pendingCustomerRefundsAmount ?? 0,
+      caption: `${amountFormatter.format(summary?.pendingCustomerRefundCount ?? 0)} بازپرداخت در انتظار واریز دستی — باید واریز شود`,
+      icon: HandCoins,
+      tone: 'rose' as const,
+    },
+    {
+      title: 'تسویه‌های در انتظار',
+      amount: summary?.pendingWithdrawalsAmount ?? 0,
+      caption: `${amountFormatter.format(summary?.pendingWithdrawalCount ?? 0)} درخواست برداشت آرایشگران — باید واریز شود`,
+      icon: Banknote,
+      tone: 'amber' as const,
     },
   ];
 

@@ -35,8 +35,8 @@
 @layer base {
   /* برای کاربرانی که حرکت کمتر می‌خواهند، محتوا بلافاصله و کامل دیده شود. */
   @media (prefers-reduced-motion: reduce) {
-    [data-slot="dialog-overlay"],
-    [data-slot="dialog-content"] {
+    [data-slot='dialog-overlay'],
+    [data-slot='dialog-content'] {
       animation: none !important;
     }
     .animate-fade-up {
@@ -235,7 +235,32 @@ body {
   overflow-x: hidden;
 }
 
+/*
+ * جلوگیری از auto-zoom هنگام فوکوس روی ورودی‌ها در موبایل.
+ *
+ * مرورگرهای موبایل (به‌ویژه Android Chrome) وقتی فونتِ ورودی کمتر از ۱۶px
+ * باشد، هنگام فوکوس صفحه را بزرگ‌نمایی می‌کنند — نتیجه: پرش ناگهانی
+ * لی‌آوت، «گم شدن» فیلد فوکوس‌شده و تجربهٔ ناپایدار دقیقاً موقع تایپ
+ * (همان خانوادهٔ باگ‌های گزارش‌شده در فرم ثبت نوبت).
+ *
+ * iOS این قانون را از قبل با `@supports (-webkit-touch-callout: none)`
+ * داشت؛ اینجا معادلِ آن را برای **همهٔ دستگاه‌های لمسی** (pointer: coarse)
+ * هم اضافه می‌کنیم تا Android و بقیهٔ پلتفرم‌ها هم ثابت بمانند. قاعده
+ * لایه‌نشده (unlayered) است و بر utility هایی مثل `text-xs` اولویت دارد؛
+ * در دسکتاپ (pointer: fine) اصلاً اعمال نمی‌شود و ظاهر فعلی دستکست
+ * تغییری نمی‌کند.
+ */
 @supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+      [type='color']
+    ),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
       [type='color']
     ),

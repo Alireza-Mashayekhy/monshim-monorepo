@@ -156,6 +156,32 @@ export class UserSubscriptionService {
   async expireOverdueSubscriptions(): Promise<number> {
     const now = new Date();
 
+    /*
+     * بازیابی انبوهِ همان ردیف‌هایی که تمدیدِ قدیمی به‌اشتباه `expired` کرده
+     * بود (`endDate` هنوز نرسیده). خوانشِ وضعیتِ داشبورد همین بازیابی را
+     * برای کاربرِ جاری انجام می‌دهد؛ اینجا فهرستِ عمومی Providers/Sitemap
+     * هم بی‌آنکه صاحبِ صفحه داشبوردش را باز کند درست می‌شود. ردیف‌های
+     * پیامکیِ تمام‌شده با شرط `plan_type` مستثنی‌اند و به شمارشِ انقضا
+     * اضافه نمی‌شوند.
+     */
+    const healed = await this.userSubscriptionRepo
+      .createQueryBuilder()
+      .update(UserSubscription)
+      .set({ status: UserSubscriptionStatus.ACTIVE })
+      .where('status = :status', { status: UserSubscriptionStatus.EXPIRED })
+      .andWhere('end_date > :now', { now })
+      .andWhere(
+        'subscription_plan_id IN (SELECT id FROM subscription_plans WHERE plan_type = :planType)',
+        { planType: PUBLIC_PAGE_PLAN_TYPE },
+      )
+      .execute();
+    const healedCount = healed.affected ?? 0;
+    if (healedCount > 0) {
+      this.logger.log(
+        `${healedCount} اشتراک پروفایل اختصاصی که تمدیدِ قدیمی به‌اشتباه بسته بود، بازیابی شد`,
+      );
+    }
+
     // شناسهٔ آرایشگرهایی که اشتراک «پروفایل اختصاصی»شان همین الان منقضی
     // می‌شود، پیش از آپدیت انبوه خوانده می‌شود تا بتوان کش صفحهٔ عمومی و
     // sitemap در فرانت را پاک کرد؛ بدون این، صفحه/اسلاگِ کاربرِ منقضی‌شده
@@ -264,6 +290,29 @@ export class UserSubscriptionService {
       ? manager.getRepository(UserSubscription)
       : this.userSubscriptionRepo;
     const now = new Date();
+    /*
+     * بازیابی خودکارِ ردیف‌های بسته‌شدهٔ اشتباه: تمدیدِ قدیمی «پروفایل
+     * اختصاصی» اشتراکِ هنوز معتبر را بلافاصله `expired` می‌کرد و صفحهٔ اختصاصی
+     * از لحظهٔ خرید تا شروعِ تمدیدِ صف‌شده از دسترس خارج می‌شد (داشبورد هم
+     * به‌اشتباه «پایان یافت» نشان می‌داد). چنین ردیفی فقط وقتی واقعاً منقضی
+     * است که `endDate` از حالا گذشته باشد؛ بقیه را پیش از خواندن به `ACTIVE`
+     * برمی‌گردانیم. شرط `plan_type` ردیف‌های پیامکیِ تمام‌شده (مثلاً سهمیه
+     * مصرف‌شده با endDate آینده) را مستثنی می‌کند.
+     */
+    await repo
+      .createQueryBuilder()
+      .update(UserSubscription)
+      .set({ status: UserSubscriptionStatus.ACTIVE })
+      .where('user_id = :userId', { userId })
+      .andWhere('status = :status', {
+        status: UserSubscriptionStatus.EXPIRED,
+      })
+      .andWhere('end_date > :now', { now })
+      .andWhere(
+        'subscription_plan_id IN (SELECT id FROM subscription_plans WHERE plan_type = :planType)',
+        { planType: PUBLIC_PAGE_PLAN_TYPE },
+      )
+      .execute();
     return (
       (await repo
         .createQueryBuilder('subscription')
@@ -801,7 +850,11 @@ export class UserSubscriptionService {
     );
   }
 
-  /** SMS purchases are serialized and queued until activation; public-page renewals retain their existing behavior. */
+  /**
+   * SMS purchases are serialized and queued until activation; public-page
+   * renewals stack after the current term (startDate = current endDate)
+   * and never close a still-valid current row.
+   */
   async activateSubscriptionAfterPayment(
     userId: number,
     planId: string,
@@ -886,20 +939,23 @@ export class UserSubscriptionService {
         )
       : 0;
 
-    // اشتراک‌های فعالِ هم‌نوع قبلی بسته می‌شوند تا فقط یک اشتراک فعال بماند.
+    /*
+     * تمدیدِ پشت سرِ اشتراکِ هنوز معتبر نباید آن را ببندد: ردیف جدید با
+     * `startDate = endDate` قبلی صف می‌شود و `getCurrent` با شرطِ بازه، همیشه
+     * همان ردیفی را برمی‌گرداند که الان باید فعال باشد. بستنِ زودهنگامِ قبلی
+     * (باگِ قدیمی) باعث می‌شد صفحهٔ اختصاصی از لحظهٔ خریدِ تمدید تا شروعِ
+     * دورهٔ جدید از دسترس خارج شود و داشبورد به‌اشتباه بنویسد «پایان یافت».
+     * فقط ردیف‌های هم‌نوعِ تمام‌شده (`endDate <= now`) بسته می‌شوند — همان
+     * پاک‌سازیِ ردیف‌هایی که cron هنوز نرسیده بودنشان را نبسته است.
+     */
     for (const subscription of activeSubscriptions) {
       if (subscription.subscriptionPlan?.planType !== plan.planType) {
         continue;
       }
-      if (subscription.id === sameTypeActive?.id) continue;
+      if (subscription.endDate > now) continue;
 
       subscription.status = UserSubscriptionStatus.EXPIRED;
       await this.userSubscriptionRepo.save(subscription);
-    }
-
-    if (sameTypeActive) {
-      sameTypeActive.status = UserSubscriptionStatus.EXPIRED;
-      await this.userSubscriptionRepo.save(sameTypeActive);
     }
 
     const userSubscription = this.userSubscriptionRepo.create({
@@ -940,6 +996,35 @@ export class UserSubscriptionService {
       .execute();
 
     return (result.affected ?? 0) > 0;
+  }
+
+  /**
+   * باقی‌ماندهٔ سهمیهٔ پیامک **بدون کسر** — همان فرمول `deductSms` (پلن
+   * فعال + پلن‌های صف‌شده) با همان قفل و همان sync. `null` یعنی پلن فعالی
+   * وجود ندارد. برای شرطِ استفاده از ارسال گروهی باشگاه مشتریان استفاده
+   * می‌شود تا آرایشگر پیش از ثبت کمپین خطای دقیق بگیرد.
+   */
+  async getAvailableSmsQuota(userId: number): Promise<number | null> {
+    return this.userSubscriptionRepo.manager.transaction(async manager => {
+      await this.lockSubscriptionUser(userId, manager);
+      const { active, rows } = await this.syncSmsQueueLocked(
+        userId,
+        manager,
+        new Date(),
+      );
+      if (!active) return null;
+      return rows
+        .filter(
+          row =>
+            row.id === active.id ||
+            row.status === UserSubscriptionStatus.RESERVED,
+        )
+        .reduce(
+          (sum, row) =>
+            sum + Math.max(0, Number(row.smsTotal) - Number(row.smsUsed)),
+          0,
+        );
+    });
   }
 
   /**

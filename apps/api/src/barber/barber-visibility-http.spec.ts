@@ -618,4 +618,62 @@ describe('admin barber visibility and login over HTTP', () => {
       reason: 'NO_ACTIVE_SERVICE',
     });
   });
+
+  it('management list applies province/city/status filters and rejects unknown params', async () => {
+    const adminCookie = await login(phoneAdmin);
+
+    // فیلترهای جغرافیایی و وضعیتی → شرط‌های واقعی روی کوئری اضافه می‌شوند.
+    queries.length = 0;
+    await request(app.getHttpServer())
+      .get(
+        '/api/admin/barber/management?provinceId=7&cityId=12&display=inactive&approval=unapproved',
+      )
+      .set('Cookie', adminCookie)
+      .expect(200);
+    const clauses = queries[0] ?? [];
+    expect(clauses).toContain('profile.provinceId = :filterProvinceId');
+    expect(clauses).toContain('profile.cityId = :filterCityId');
+    expect(
+      clauses.some(c => c.includes('profile.isPubliclyVisible IS NULL')),
+    ).toBe(true);
+    expect(clauses.some(c => c.includes('profile.isApproved IS NULL'))).toBe(
+      true,
+    );
+
+    // حالت «نمایش فعال / تاییدشده» شرط‌های خودش را دارد.
+    queries.length = 0;
+    await request(app.getHttpServer())
+      .get('/api/admin/barber/management?display=active&approval=approved')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    const activeClauses = queries[0] ?? [];
+    expect(
+      activeClauses.some(c =>
+        c.includes(
+          'user.isActive = :filterUserActive AND profile.isPubliclyVisible = :filterVisible',
+        ),
+      ),
+    ).toBe(true);
+    expect(activeClauses).toContain('profile.isApproved = :filterApproved');
+
+    // مقدار خالی = «فیلتر پاک‌شده» (مثل gender)؛ هیچ شرطی اضافه نمی‌شود.
+    queries.length = 0;
+    await request(app.getHttpServer())
+      .get('/api/admin/barber/management?display=&approval=')
+      .set('Cookie', adminCookie)
+      .expect(200);
+    const cleared = queries[0] ?? [];
+    expect(cleared.some(c => c.includes('filterUserActive'))).toBe(false);
+    expect(cleared.some(c => c.includes('filterApproved'))).toBe(false);
+
+    // پارامتر یا مقدار ناشناخته با whitelist سراسری رد می‌شود.
+    await request(app.getHttpServer())
+      .get('/api/admin/barber/management?unknownFilter=1')
+      .set('Cookie', adminCookie)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get('/api/admin/barber/management?display=sometimes')
+      .set('Cookie', adminCookie)
+      .expect(400);
+  });
 });

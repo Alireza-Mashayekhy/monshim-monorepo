@@ -3,6 +3,8 @@ import { endpoints } from '@/services/api/endpoints';
 import { ApiListResponse, ApiSingleResponse } from '@/services/api/types';
 
 import {
+  BarberManagementApprovalFilter,
+  BarberManagementDisplayFilter,
   BarberProfile,
   BarberResponse,
   BarberReview,
@@ -30,6 +32,13 @@ export async function adminBarberManagementList(query?: {
   page: number;
   limit: number;
   search?: string;
+  /** فیلتر جغرافیایی — از DTO پایه (QueryDto) ارث می‌برد. */
+  provinceId?: number;
+  cityId?: number;
+  /** وضعیت نمایش عمومی (ستون «وضعیت نمایش» در جدول). */
+  display?: BarberManagementDisplayFilter;
+  /** وضعیت تأیید پروفایل (ستون «وضعیت پروفایل»). */
+  approval?: BarberManagementApprovalFilter;
 }) {
   const { data } = await api.get<ApiListResponse<BarberResponse>>(
     endpoints.barber.admin.managementList,

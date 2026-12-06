@@ -24,13 +24,15 @@ jest.mock('axios', () => {
 
 import { SmsIrService } from './sms-ir.service';
 
-const buildService = () => {
+const buildService = (overrides: Record<string, unknown> = {}) => {
   const configService = {
     get: jest.fn((key: string, defaultValue?: unknown) => {
       const values: Record<string, unknown> = {
         SMS_IR_API_KEY: 'test-api-key',
         SMS_IR_VERIFY_URL: 'https://api.sms.ir/v1/send/verify',
         SMS_IR_TEMPLATE_ID: 100000,
+        SMS_IR_LINE_NUMBER: '30004505000017',
+        ...overrides,
       };
 
       return values[key] ?? defaultValue;
@@ -173,5 +175,146 @@ describe('SmsIrService', () => {
 
     expect(result).toBeNull();
     expect(postMock).not.toHaveBeenCalled();
+  });
+
+  describe('sendBulk — ارسال گروهی (POST /v1/send/bulk)', () => {
+    const bulkOk = () =>
+      okResponse({
+        status: 1,
+        message: 'با موفقیت ارسال شد',
+        data: { packId: 'pack-1', messageIds: [11, 12], cost: 60 },
+      });
+
+    it('درخواست را دقیقاً طبق مستندات bulk می‌فرستد و پاسخ را برمی‌گرداند', async () => {
+      postMock.mockResolvedValue(bulkOk());
+
+      const result = await buildService().sendBulk({
+        messageText: 'سلام! جشنواره فعال است',
+        mobiles: ['09121111111', '09351234567'],
+      });
+
+      expect(result).toEqual({
+        packId: 'pack-1',
+        messageIds: [11, 12],
+        cost: 60,
+      });
+      expect(postMock).toHaveBeenCalledWith(
+        'https://api.sms.ir/v1/send/bulk',
+        {
+          lineNumber: 30004505000017,
+          messageText: 'سلام! جشنواره فعال است',
+          mobiles: ['09121111111', '09351234567'],
+        },
+        expect.objectContaining({
+          timeout: expect.any(Number),
+          headers: expect.objectContaining({ 'X-API-KEY': 'test-api-key' }),
+        }),
+      );
+      // ارسال فوری: بدون sendDateTime در payload
+      const payload = (postMock.mock.calls[0] as unknown[])[1] as Record<
+        string,
+        unknown
+      >;
+      expect('sendDateTime' in payload).toBe(false);
+    });
+
+    it('شماره‌ها را به قالب استاندارد ایران نرمال می‌کند', async () => {
+      postMock.mockResolvedValue(bulkOk());
+
+      await buildService().sendBulk({
+        messageText: 'سلام',
+        mobiles: ['00989121111111', '989351234567'],
+      });
+
+      const payload = (postMock.mock.calls[0] as unknown[])[1] as {
+        mobiles: string[];
+      };
+      expect(payload.mobiles).toEqual(['09121111111', '09351234567']);
+    });
+
+    it('sendDateTime را به unix time ثانیه تبدیل می‌کند', async () => {
+      postMock.mockResolvedValue(bulkOk());
+
+      await buildService().sendBulk({
+        messageText: 'سلام',
+        mobiles: ['09121111111'],
+        sendDateTime: new Date(1_700_000_000_000),
+      });
+
+      const payload = (postMock.mock.calls[0] as unknown[])[1] as Record<
+        string,
+        unknown
+      >;
+      expect(payload.sendDateTime).toBe(1_700_000_000);
+    });
+
+    it('بیش از ۱۰۰ شماره را پیش از درخواست رد می‌کند', async () => {
+      const mobiles = Array.from(
+        { length: 101 },
+        (_, index) => `0912${String(index).padStart(7, '0')}`,
+      );
+
+      await expect(
+        buildService().sendBulk({ messageText: 'سلام', mobiles }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(postMock).not.toHaveBeenCalled();
+    });
+
+    it('شمارهٔ نامعتبر را با پیام فارسی رد می‌کند', async () => {
+      await expect(
+        buildService().sendBulk({ messageText: 'سلام', mobiles: ['12345'] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(postMock).not.toHaveBeenCalled();
+    });
+
+    it('بدون شماره خط (SMS_IR_LINE_NUMBER) هیچ درخواستی نمی‌فرستد', async () => {
+      await expect(
+        buildService({ SMS_IR_LINE_NUMBER: '' }).sendBulk({
+          messageText: 'سلام',
+          mobiles: ['09121111111'],
+        }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+
+      expect(postMock).not.toHaveBeenCalled();
+    });
+
+    it('بدون API Key هیچ درخواستی نمی‌فرستد', async () => {
+      await expect(
+        buildService({ SMS_IR_API_KEY: '' }).sendBulk({
+          messageText: 'سلام',
+          mobiles: ['09121111111'],
+        }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+
+      expect(postMock).not.toHaveBeenCalled();
+    });
+
+    it('status != 1 پاسخ سرویس را BadGateway می‌کند', async () => {
+      postMock.mockResolvedValue(
+        okResponse({ status: 114, message: 'اعتبار کافی نیست' }),
+      );
+
+      await expect(
+        buildService().sendBulk({
+          messageText: 'سلام',
+          mobiles: ['09121111111'],
+        }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+    });
+
+    it('خطای شبکه را BadGateway و بدون جزئیات داخلی برمی‌گرداند', async () => {
+      postMock.mockRejectedValue(
+        errorResponse(429, { message: 'too many requests' }),
+      );
+
+      await expect(
+        buildService().sendBulk({
+          messageText: 'سلام',
+          mobiles: ['09121111111'],
+        }),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+    });
   });
 });

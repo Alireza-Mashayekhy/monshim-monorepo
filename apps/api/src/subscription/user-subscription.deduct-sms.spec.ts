@@ -194,3 +194,27 @@ describe('deductSms queue', () => {
     expect(next.smsUsed).toBe(0);
   });
 });
+
+describe('getAvailableSmsQuota', () => {
+  it('بدون پلن فعال null برمی‌گرداند', async () => {
+    const h = harness([]);
+    await expect(h.service.getAvailableSmsQuota(100)).resolves.toBeNull();
+  });
+
+  it('پلن فعالِ تمام‌شده که فقط ردیف منقضی مانده null می‌دهد', async () => {
+    const h = harness([row('old', UserSubscriptionStatus.EXPIRED, 10, 5)]);
+    await expect(h.service.getAvailableSmsQuota(100)).resolves.toBeNull();
+  });
+
+  it('باقی‌ماندهٔ پلن فعال و پلن‌های صف‌شده را جمع می‌زند و چیزی کسر نمی‌کند', async () => {
+    const active = row('first', UserSubscriptionStatus.ACTIVE, 10, 9);
+    const queued = row('next', UserSubscriptionStatus.RESERVED, 10, 3, 1);
+    const h = harness([active, queued]);
+
+    // فعال: ۱ باقی‌مانده + صف: ۷ باقی‌مانده = ۸
+    await expect(h.service.getAvailableSmsQuota(100)).resolves.toBe(8);
+    expect(active.smsUsed).toBe(9);
+    expect(queued.smsUsed).toBe(3);
+    expect(h.usages).toHaveLength(0);
+  });
+});

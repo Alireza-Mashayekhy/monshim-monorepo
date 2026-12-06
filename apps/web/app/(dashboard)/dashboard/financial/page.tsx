@@ -11,7 +11,10 @@ import AppCard from '@/components/shared/app-card';
 import FadeIn from '@/components/shared/fade-in';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatTransactionReason } from '@/lib/transaction-reason';
+import {
+  formatTransactionReason,
+  isBarberCancellationDebit,
+} from '@/lib/transaction-reason';
 import { formatPrice } from '@/lib/utils';
 import {
   useTransactions,
@@ -85,9 +88,9 @@ export default function FinancialPage() {
         <div className="mb-3 space-y-1">
           <h3 className="font-bold text-gray-800 text-sm">تراکنش‌های اخیر</h3>
           <p className="text-[11px] leading-5 text-gray-400">
-            فقط درآمدهایی که با پرداخت موفق در درگاه ثبت شده‌اند به همراه
-            تسویه‌ها و شارژ کیف پول نمایش داده می‌شوند؛ نوبت‌های دستی یا
-            پرداخت‌نشده و تراکنش‌های ناموفق در این لیست نمی‌آیند.
+            درآمدهای پرداخت‌شده در درگاه، تسویه‌ها، شارژ کیف پول و کسرِ بابت
+            لغو رزرو نمایش داده می‌شوند؛ نوبت‌های دستی یا پرداخت‌نشده و
+            تراکنش‌های ناموفق در این لیست نمی‌آیند.
           </p>
         </div>
         <div className="space-y-3">
@@ -98,53 +101,75 @@ export default function FinancialPage() {
               ))}
             </>
           ) : transactionsData?.data && transactionsData?.data?.length > 0 ? (
-            transactionsData.data.slice(0, 10).map(t => (
-              <AppCard key={t.id} className="flex justify-between items-center">
-                <div>
-                  <p className="font-bold text-gray-800 text-sm">
-                    {formatTransactionReason(t)}
-                  </p>
-                  <span className="text-xs text-gray-400">
-                    {new Date(t.createdAt).toLocaleDateString('fa-IR')}
-                  </span>
-                  {t.type === 'REFUND' && (
-                    <span
-                      className={`mt-1 block text-xs font-medium ${
-                        t.status === 'PENDING'
-                          ? 'text-amber-600'
-                          : t.status === 'COMPLETED'
-                            ? 'text-green-600'
-                            : 'text-red-600'
-                      }`}
-                    >
-                      {t.status === 'PENDING'
-                        ? 'در انتظار واریز دستی به حساب شما'
-                        : t.status === 'COMPLETED'
-                          ? 'واریز دستی به حساب شما ثبت شده است'
-                          : 'واریز بازپرداخت ناموفق بوده است'}
+            transactionsData.data.slice(0, 10).map(t => {
+              // کسرِ لغو رزرو: قرمز + توضیح «از حساب شما کم شده»؛ بدون هیچ
+              // متن «در انتظار واریز دستی» (آن متن فقط برای بازپرداخت به
+              // مشتری است و به آرایشگر تعلق ندارد).
+              const isCancellation = isBarberCancellationDebit(t);
+              return (
+                <AppCard
+                  key={t.id}
+                  className="flex justify-between items-center"
+                >
+                  <div>
+                    <p className="font-bold text-gray-800 text-sm">
+                      {formatTransactionReason(t)}
+                    </p>
+                    <span className="text-xs text-gray-400">
+                      {new Date(t.createdAt).toLocaleDateString('fa-IR')}
                     </span>
-                  )}
-                </div>
-                <span
-                  className={`text-sm font-bold ${
-                    t.type === 'REFUND' && t.status === 'PENDING'
-                      ? 'text-amber-600'
+                    {isCancellation ? (
+                      <span
+                        className="mt-1 block text-xs font-medium text-red-600"
+                        data-testid="cancellation-note"
+                      >
+                        بابت لغو رزرو از حساب شما کم شده
+                      </span>
+                    ) : (
+                      t.type === 'REFUND' && (
+                        <span
+                          className={`mt-1 block text-xs font-medium ${
+                            t.status === 'PENDING'
+                              ? 'text-amber-600'
+                              : t.status === 'COMPLETED'
+                                ? 'text-green-600'
+                                : 'text-red-600'
+                          }`}
+                        >
+                          {t.status === 'PENDING'
+                            ? 'در انتظار واریز دستی به حساب شما'
+                            : t.status === 'COMPLETED'
+                              ? 'واریز دستی به حساب شما ثبت شده است'
+                              : 'واریز بازپرداخت ناموفق بوده است'}
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <span
+                    className={`text-sm font-bold ${
+                      isCancellation
+                        ? 'text-red-500'
+                        : t.type === 'REFUND' && t.status === 'PENDING'
+                          ? 'text-amber-600'
+                          : t.type === 'DEPOSIT' ||
+                              t.type === 'INCOME' ||
+                              t.type === 'REFUND'
+                            ? 'text-green-600'
+                            : 'text-red-500'
+                    }`}
+                  >
+                    {isCancellation
+                      ? '-'
                       : t.type === 'DEPOSIT' ||
                           t.type === 'INCOME' ||
                           t.type === 'REFUND'
-                        ? 'text-green-600'
-                        : 'text-red-500'
-                  }`}
-                >
-                  {t.type === 'DEPOSIT' ||
-                  t.type === 'INCOME' ||
-                  t.type === 'REFUND'
-                    ? '+'
-                    : '-'}
-                  {formatPrice(t.amount)}
-                </span>
-              </AppCard>
-            ))
+                        ? '+'
+                        : '-'}
+                    {formatPrice(t.amount)}
+                  </span>
+                </AppCard>
+              );
+            })
           ) : (
             <p className="text-gray-400 text-center py-6 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
               تراکنشی یافت نشد

@@ -6,10 +6,54 @@ import { Drawer as DrawerPrimitive } from 'vaul';
 
 import { useKeyboardCloseFix } from '@/hooks/use-keyboard-close-fix';
 
+/**
+ * ⚠️ `repositionInputs={false}` — مدیریت کیبورد به‌صورت مرکزی انجام می‌شود.
+ *
+ * vaul به‌صورت پیش‌فرض هنگام باز شدن کیبورد، روی خودِ المان شیت استایل
+ * اینلاین `bottom`/`height` می‌نویسد (`visualViewport` listener داخلی‌اش).
+ * این رفتار چند مشکل جدی داشت:
+ *
+ *   ۱. `bottom` را با `innerHeight - visualViewport.height` حساب می‌کند و
+ *      `visualViewport.offsetTop` را نادیده می‌گیرد؛ وقتی مرورگر iOS هنگام
+ *      فوکوس، viewport بصری را جابه‌جا می‌کند، شیت بیش از حد بالا می‌رود.
+ *   ۲. پرچم داخلی `keyboardIsOpen` با هر تغییر بیش از ۶۰px «toggle» می‌شود؛
+ *      در طول انیمیشن باز/بسته شدن کیبورد چند بار برعکس می‌شود و باعث
+ *      پرش ارتفاع شیت می‌شود («گاهی درست، گاهی به‌هم می‌ریزد»).
+ *   ۳. نوشتن اینلاین با به‌روزرسانی `--vvh` (که `overlay-fit` از آن استفاده
+ *      می‌کند) در دو مسیر مجزا رقابت می‌کند و هر کدام زودتر برسد نتیجهٔ
+ *      متفاوتی می‌دهد.
+ *
+ * به‌جای آن، ارتفاع/موقعیت شیت فقط از طریق متغیرهای CSSِ `useViewportVars`
+ * (روی `<html>`) مدیریت می‌شود:
+ *
+ *   • `bottom: var(--kb)`  → لبهٔ پایین شیت همیشه روی لبهٔ بالای کیبورد/ناحیهٔ
+ *     مرورگر است (درست برای هر دو حالت iOS و Android و هر دو حالت
+ *     `resizes-visual`/`resizes-content`)؛
+ *   • `max-height` از `overlay-fit` (`--vvh`) → شیت هرگز از فضای قابل‌مشاهده
+ *     بلندتر نمی‌شود.
+ *
+ * هر دو در *یک* بازنویسی استایل (همان rAF داخل `useViewportVars`) اعمال
+ * می‌شوند؛ پس حین باز شدن کیبورد فقط یک re-layout داریم و پرش نداریم.
+ *
+ * `usePreventScroll` داخلی vaul (ترفند فوکوس iOS از react-aria) هم فقط وقتی
+ * `repositionInputs` روشن باشد فعال می‌شود؛ قفل صفحه همچنان توسط
+ * `RemoveScroll` خود Radix انجام می‌شود (همان‌طور که در Dialog/Sheet های
+ * معمولی shadcn هم هست) و اسکرول جاافتادهٔ صفحه هنگام بستن کیبورد را
+ * `useKeyboardCloseFix` برمی‌گرداند.
+ *
+ * برای رفتار قدیمی vaul می‌توان هر جا لازم شد `repositionInputs` را دوباره
+ * روشن کرد؛ اما پیش‌فرض سراسری اپ «خاموش» است.
+ */
 function Drawer({
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />;
+  return (
+    <DrawerPrimitive.Root
+      data-slot="drawer"
+      repositionInputs={false}
+      {...props}
+    />
+  );
 }
 
 function DrawerTrigger({
@@ -78,8 +122,14 @@ function DrawerContent({
       <DrawerPrimitive.Content
         ref={setRef}
         data-slot="drawer-content"
+        // لبهٔ پایین/بالای شیت به viewport بصری قلاب می‌شود (نه layout viewport):
+        //   bottom = var(--kb)  → بالای کیبورد/ناحیهٔ مرورگر
+        //   top    = var(--vv-top) → زیر سرصفحهٔ بصری وقتی viewport پَن شده
+        // در حالت عادی هر دو صفرند، یعنی دقیقاً همان `bottom-0`/`inset-y-0` قبلی.
+        // ارتفاع هم از `overlay-fit` (`--vvh`) می‌آید تا شیت هرگز از فضای
+        // قابل‌مشاهده بلندتر نشود؛ هر دو با هم در یک re-layout اعمال می‌شوند.
         className={cn(
-          'group/drawer-content fixed z-50 flex h-auto flex-col bg-white text-sm text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:overlay-fit data-[vaul-drawer-direction=bottom]:rounded-t-xl data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:start-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-e-xl data-[vaul-drawer-direction=left]:border-e data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:end-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:rounded-s-xl data-[vaul-drawer-direction=right]:border-s data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:overlay-fit data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm',
+          'group/drawer-content fixed z-50 flex h-auto flex-col bg-white text-sm text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-[var(--kb,0px)] data-[vaul-drawer-direction=bottom]:overlay-fit data-[vaul-drawer-direction=bottom]:rounded-t-xl data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=left]:top-[var(--vv-top,0px)] data-[vaul-drawer-direction=left]:bottom-[var(--kb,0px)] data-[vaul-drawer-direction=left]:start-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-e-xl data-[vaul-drawer-direction=left]:border-e data-[vaul-drawer-direction=right]:top-[var(--vv-top,0px)] data-[vaul-drawer-direction=right]:bottom-[var(--kb,0px)] data-[vaul-drawer-direction=right]:end-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:rounded-s-xl data-[vaul-drawer-direction=right]:border-s data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-[var(--vv-top,0px)] data-[vaul-drawer-direction=top]:overlay-fit data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm',
           className,
         )}
         {...props}

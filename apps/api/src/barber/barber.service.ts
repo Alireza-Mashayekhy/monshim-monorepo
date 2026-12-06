@@ -55,6 +55,7 @@ import {
   ACTIVITY_TYPE_ERROR_MESSAGE,
   isActivityTypeValue,
 } from './activity-types';
+import { BarberManagementQueryDto } from './dto/barber-management-query.dto';
 import { ReviewBarberDto } from './dto/review-barber.dto';
 import { UpdateBarberDto } from './dto/update-barber.dto';
 import {
@@ -738,8 +739,15 @@ export class BarberService implements OnModuleInit {
     };
   }
 
-  /** فهرست مدیریتی همهٔ آرایشگرها، شامل حساب‌های غیرفعال و تاییدنشده. */
-  async findAllForAdminManagement(query: QueryDto) {
+  /**
+   * فهرست مدیریتی همهٔ آرایشگرها، شامل حساب‌های غیرفعال و تاییدنشده.
+   *
+   * فیلترهای اختیاری (پنل ادمین): جستجو، `provinceId`/`cityId` و دو فیلتر
+   * وضعیتی `display`/`approval`. مقادیر خالی/غیرفعال از DTO به `undefined`
+   * می‌رسند و شرطی اضافه نمی‌شود؛ بنابراین بدون فیلتر، رفتار قبلی دست‌نخورده
+   * می‌ماند.
+   */
+  async findAllForAdminManagement(query: BarberManagementQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const qb = this.userRepo
@@ -767,6 +775,47 @@ export class BarberService implements OnModuleInit {
             .orWhere('city.name LIKE :search', { search })
             .orWhere('province.name LIKE :search', { search });
         }),
+      );
+    }
+
+    // فیلتر جغرافیایی — همان ستون‌هایی که ردیف جدول («شهر») نشان می‌دهد.
+    if (query.provinceId) {
+      qb.andWhere('profile.provinceId = :filterProvinceId', {
+        filterProvinceId: query.provinceId,
+      });
+    }
+    if (query.cityId) {
+      qb.andWhere('profile.cityId = :filterCityId', {
+        filterCityId: query.cityId,
+      });
+    }
+
+    // فیلتر «وضعیت نمایش» — باید دقیقاً با مقدار ستون «وضعیت نمایش» در پاسخ
+    // (isActive = user.isActive && profile.isPubliclyVisible) یکی باشد تا
+    // نتیجهٔ فیلتر با چیزی که ادمین در جدول می‌بیند نخوانَد. برای «غیرفعال»
+    // باید ردیف‌های بدون پروفایل هم بیایند (profile IS NULL → نامرئی).
+    if (query.display === 'active') {
+      qb.andWhere(
+        'user.isActive = :filterUserActive AND profile.isPubliclyVisible = :filterVisible',
+        { filterUserActive: true, filterVisible: true },
+      );
+    } else if (query.display === 'inactive') {
+      qb.andWhere(
+        '(user.isActive = :filterUserInactive OR profile.isPubliclyVisible IS NULL OR profile.isPubliclyVisible = :filterNotVisible)',
+        { filterUserInactive: false, filterNotVisible: false },
+      );
+    }
+
+    // فیلتر «وضعیت پروفایل» — «تاییدنشده» شامل ردیف‌های بدون پروفایل هم
+    // می‌شود (ستون جدول همان‌ها را هم «تاییدنشده» نشان می‌دهد).
+    if (query.approval === 'approved') {
+      qb.andWhere('profile.isApproved = :filterApproved', {
+        filterApproved: true,
+      });
+    } else if (query.approval === 'unapproved') {
+      qb.andWhere(
+        '(profile.isApproved IS NULL OR profile.isApproved = :filterUnapproved)',
+        { filterUnapproved: false },
       );
     }
 

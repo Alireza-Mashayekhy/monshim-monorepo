@@ -2,8 +2,9 @@
 
 import { CalendarCheck2, Scissors, Search, UserRound } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 
+import HomeHeroBanners from '@/components/marketing/home/home-hero-banners';
 import { Button } from '@/components/ui/button';
 
 type Audience = 'barber' | 'customer';
@@ -18,6 +19,9 @@ type Audience = 'barber' | 'customer';
  * نکتهٔ سئو: H1 ثابت و کلیدواژه‌دار می‌ماند («رزرو آنلاین آرایشگاه» و
  * «مدیریت آرایشگاه») تا با تعویض نقش، عنوان صفحه عوض نشود؛ آنچه عوض می‌شود
  * توضیح و دکمه‌ها هستند.
+ *
+ * سمت چپ (در RTL) به‌جای پیش‌نمایش ساختاری محصول، بنرهای تبلیغاتی در
+ * `HomeHeroBanners` (اسلایدر سه‌تایی) نمایش داده می‌شود.
  */
 const AUDIENCES: Record<
   Audience,
@@ -63,20 +67,7 @@ const AUDIENCES: Record<
   },
 };
 
-/**
- * نکته‌ی پرفورمنس: پیش‌نمایش‌های محصول (shots) به‌جای import مستقیم، از سمت
- * سرور به‌صورت prop می‌آیند. چون این کامپوننت کلاینت است، هر import مستقیم
- * باعث می‌شد کل markup و آیکون‌های اسکرین‌شات‌ها (~۷۷۰ خط) وارد باندل کلاینت
- * شود و در مسیر رندر اولیه هزینه بدهد؛ با prop شدن، سمت سرور رندر می‌شوند و
- * فقط DOM ضروری به کلاینت می‌رسد (LCP/کاهش حجم JS).
- */
-export default function HomeHero({
-  barberShot,
-  customerShot,
-}: {
-  barberShot: ReactNode;
-  customerShot: ReactNode;
-}) {
+export default function HomeHero() {
   const [audience, setAudience] = useState<Audience>('barber');
   const active = AUDIENCES[audience];
 
@@ -156,12 +147,9 @@ export default function HomeHero({
           </div>
         </div>
 
-        {/* به‌جای عکس مفهومی، خودِ رابط کاربری محصول */}
+        {/* بنرهای تبلیغاتی (اسلایدر سه‌تایی) */}
         <div className="relative order-2">
-          {audience === 'barber' ? barberShot : customerShot}
-          <p className="mt-3 text-center text-xs text-muted-foreground">
-            پیش‌نمایش محصول؛ اطلاعات داخل محیط نمایشی، دادهٔ واقعی رزروها نیست.
-          </p>
+          <HomeHeroBanners />
         </div>
       </div>
     </section>

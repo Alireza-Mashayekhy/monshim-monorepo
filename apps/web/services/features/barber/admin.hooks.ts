@@ -17,6 +17,8 @@ import {
   updateBarber,
 } from './admin.api';
 import {
+  BarberManagementApprovalFilter,
+  BarberManagementDisplayFilter,
   ModerateBarberReviewDto,
   ReviewBarberDto,
   UpdateBarberProfile,
@@ -39,10 +41,20 @@ export const useBarberList = (params: {
   });
 };
 
+/**
+ * فهرست مدیریت آرایشگرها (پنل ادمین) با فیلتر سمت سرور:
+ * جستجو + صفحه‌بندی + استان/شهر + وضعیت نمایش/پروفایل.
+ * مقادیر `undefined` ارسال نمی‌شوند (axios پارامتر undefined را drop می‌کند)
+ * و queryKey شامل همهٔ پارامترهاست تا با تغییر فیلتر، کش جدا بماند.
+ */
 export const useAdminBarberManagementList = (params: {
   page?: number;
   search?: string;
   limit?: number;
+  provinceId?: number;
+  cityId?: number;
+  display?: BarberManagementDisplayFilter;
+  approval?: BarberManagementApprovalFilter;
 }) => {
   return useQuery({
     queryKey: ['adminBarberManagement', params],
@@ -51,6 +63,10 @@ export const useAdminBarberManagementList = (params: {
         page: params.page ?? 1,
         limit: params.limit ?? 10,
         search: params.search,
+        provinceId: params.provinceId,
+        cityId: params.cityId,
+        display: params.display,
+        approval: params.approval,
       }),
     staleTime: 60 * 1000,
   });

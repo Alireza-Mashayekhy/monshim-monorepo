@@ -1,5 +1,28 @@
 import type { Transaction } from '@/services/features/wallet/types';
 
+/**
+ * پیشوند شرح تراکنشِ «کسر کیف پول آرایشگر بابت لغو رزرو» — معادل
+ * `BARBER_CANCELLATION_DEBIT_PREFIX` در بک‌اند (`wallet/refund.constants.ts`).
+ */
+export const BARBER_CANCELLATION_DEBIT_PREFIX =
+  'کسر کیف پول آرایشگر بابت لغو رزرو';
+
+/**
+ * آیا این تراکنش کسرِ بدهی لغو رزرو از کیف پول آرایشگر است؟
+ *
+ * ردیف لغو باید قرمز و با توضیح «از حساب شما کم شده» نمایش داده شود؛
+ * هرگز متن‌های «در انتظار واریز دستی» که مخصوص بازپرداخت به مشتری است.
+ */
+export function isBarberCancellationDebit(
+  transaction: Pick<Transaction, 'description'>,
+): boolean {
+  return (
+    transaction.description?.trim().startsWith(
+      BARBER_CANCELLATION_DEBIT_PREFIX,
+    ) ?? false
+  );
+}
+
 const UUID_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const ORDER_ID_PATTERN = /\b(?:BOOK|DEP|SUB|WAL|PAGE)-[A-Za-z0-9-]+\b/gi;
@@ -37,7 +60,7 @@ export function formatTransactionReason(
     return 'درآمد رزرو نوبت';
   }
 
-  if (raw.startsWith('کسر کیف پول آرایشگر بابت لغو رزرو')) {
+  if (raw.startsWith(BARBER_CANCELLATION_DEBIT_PREFIX)) {
     return 'کسر بابت لغو رزرو';
   }
 

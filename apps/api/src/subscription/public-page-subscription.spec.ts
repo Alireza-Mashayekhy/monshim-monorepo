@@ -3,7 +3,10 @@ jest.mock('@nestjs/schedule', () => ({
   CronExpression: new Proxy({}, { get: () => '0 * * * *' }),
 }));
 
-import { UserSubscriptionStatus } from './entities/user-subscription.entity';
+import {
+  UserSubscription,
+  UserSubscriptionStatus,
+} from './entities/user-subscription.entity';
 import { addCalendarMonths, addPlanDuration } from './subscription-dates';
 import { UserSubscriptionService } from './user-subscription.service';
 
@@ -185,9 +188,18 @@ describe('اشتراک پروفایل اختصاصی — دورهٔ رایگان
     const { service, userSubscriptionRepo } = createHarness();
 
     await service.getCurrentPublicPageSubscription(42);
-    let queryBuilder =
-      userSubscriptionRepo.createQueryBuilder.mock.results[0].value;
-    expect(queryBuilder.andWhere.mock.calls).toEqual(
+    const builders = userSubscriptionRepo.createQueryBuilder.mock.results.map(
+      (result: { value: any }) => result.value,
+    );
+    // اولین کوئری، بازیابیِ ردیف‌های بسته‌شدهٔ اشتباه است نه انتخاب وضعیت.
+    expect(builders[0].update).toHaveBeenCalledWith(UserSubscription);
+    expect(builders[0].execute).toHaveBeenCalled();
+    // کوئری انتخابِ وضعیت باید بعد از بازیابی اجرا شده باشد.
+    let queryBuilder = builders.find(
+      (builder: { getOne: jest.Mock }) => builder.getOne.mock.calls.length > 0,
+    );
+    expect(queryBuilder).toBeDefined();
+    expect(queryBuilder?.andWhere.mock.calls).toEqual(
       expect.arrayContaining([
         [
           'subscription.status = :status',
@@ -201,7 +213,9 @@ describe('اشتراک پروفایل اختصاصی — دورهٔ رایگان
 
     await service.findActivePublicPageSubscriptionsForUsers([42]);
     queryBuilder =
-      userSubscriptionRepo.createQueryBuilder.mock.results[1].value;
+      userSubscriptionRepo.createQueryBuilder.mock.results[
+        userSubscriptionRepo.createQueryBuilder.mock.results.length - 1
+      ].value;
     expect(queryBuilder.andWhere.mock.calls).toEqual(
       expect.arrayContaining([
         ['subscription.startDate <= :now', expect.any(Object)],
@@ -431,7 +445,7 @@ describe('اشتراک پروفایل اختصاصی — دورهٔ رایگان
     expect(subscriptions).toHaveLength(2);
   });
 
-  it('تمدید قبل از انقضا به زمان باقی‌مانده اضافه می‌کند و اشتراک قبلی را می‌بندد', async () => {
+  it('تمدید قبل از انقضا به زمان باقی‌مانده اضافه می‌کند و اشتراک قبلی فعال می‌ماند', async () => {
     const now = Date.now();
     const existing = {
       id: 'sub-active',
@@ -465,10 +479,82 @@ describe('اشتراک پروفایل اختصاصی — دورهٔ رایگان
         'public_page',
       ),
     );
-    expect(existing.status).toBe(UserSubscriptionStatus.EXPIRED);
+    // اشتراکِ هنوزعتبر نباید بسته شود؛ بستنش صفحهٔ اختصاصی را از لحظهٔ
+    // خرید تا شروعِ تمدیدِ صف‌شده از دسترس خارج می‌کرد (باگِ «پایان یافت»).
+    expect(existing.status).toBe(UserSubscriptionStatus.ACTIVE);
+    const activeRows = subscriptions.filter(
+      row => row.status === UserSubscriptionStatus.ACTIVE,
+    );
+    expect(activeRows).toHaveLength(2);
+    expect(activeRows.map(row => row.subscriptionPlanId)).toEqual([
+      'plan-trial',
+      'plan-monthly',
+    ]);
+  });
+
+  it('تمدید، اشتراک هم‌نوعِ تمام‌شده را می‌بندد (پاک‌سازی ردیف کهنه)', async () => {
+    const now = Date.now();
+    const stale = {
+      id: 'sub-stale',
+      userId: 7,
+      subscriptionPlanId: 'plan-trial',
+      subscriptionPlan: trialPlan,
+      price: 0,
+      smsTotal: 0,
+      smsUsed: 0,
+      status: UserSubscriptionStatus.ACTIVE,
+      startDate: new Date(now - 60 * 86_400_000),
+      endDate: new Date(now - 5 * 86_400_000),
+    };
+
+    const { service, subscriptions } = createHarness({
+      plans: [monthlyPlan],
+      subscriptions: [stale],
+    });
+
+    const saved = await service.activateSubscriptionAfterPayment(
+      7,
+      'plan-monthly',
+    );
+
+    // بدون اشتراکِ هم‌نوعِ اعتباردار، تمدید از زمان پرداخت شروع می‌شود.
+    expect(saved?.startDate.getTime()).toBeGreaterThan(now - 5_000);
+    expect(stale.status).toBe(UserSubscriptionStatus.EXPIRED);
     expect(
       subscriptions.filter(row => row.status === UserSubscriptionStatus.ACTIVE),
     ).toHaveLength(1);
+    expect(
+      subscriptions.filter(
+        row => row.status === UserSubscriptionStatus.ACTIVE,
+      )[0].subscriptionPlanId,
+    ).toBe('plan-monthly');
+  });
+
+  it('خوانش وضعیت، اشتراکِ بسته‌شدهٔ اشتباهی را پیش از انتخاب بازیابی می‌کند', async () => {
+    const { service, userSubscriptionRepo } = createHarness();
+
+    await service.getCurrentPublicPageSubscription(42);
+
+    const healBuilder =
+      userSubscriptionRepo.createQueryBuilder.mock.results[0].value;
+    expect(healBuilder.update).toHaveBeenCalledWith(UserSubscription);
+    expect(healBuilder.set).toHaveBeenCalledWith({
+      status: UserSubscriptionStatus.ACTIVE,
+    });
+    expect(healBuilder.where).toHaveBeenCalledWith('user_id = :userId', {
+      userId: 42,
+    });
+    expect(healBuilder.andWhere).toHaveBeenCalledWith('status = :status', {
+      status: UserSubscriptionStatus.EXPIRED,
+    });
+    expect(healBuilder.andWhere).toHaveBeenCalledWith('end_date > :now', {
+      now: expect.any(Date),
+    });
+    expect(healBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('subscription_plan_id IN'),
+      expect.objectContaining({ planType: 'public_page' }),
+    );
+    expect(healBuilder.execute).toHaveBeenCalled();
   });
 
   it('پلن سه‌ماهه قیمت ۲۵۰٬۰۰۰ و مدت ۹۰ روز را از پلن می‌خواند', async () => {

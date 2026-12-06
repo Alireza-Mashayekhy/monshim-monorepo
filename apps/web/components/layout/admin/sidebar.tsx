@@ -8,6 +8,7 @@ import {
   Headphones,
   LogOut,
   MessageSquareText,
+  Send,
   Settings,
   Store,
   User,
@@ -60,6 +61,11 @@ const items = [
     link: '/admin/providers',
     icon: Store,
     name: 'مدیریت آرایشگرها',
+  },
+  {
+    link: '/admin/sms-campaigns',
+    icon: Send,
+    name: 'ارسال پیامک',
   },
   {
     link: '/admin/reviews',

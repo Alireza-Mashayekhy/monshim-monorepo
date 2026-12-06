@@ -1,12 +1,13 @@
 'use client';
 
-import { Plus, Search, Users, X } from 'lucide-react';
+import { MessageSquare, Plus, Search, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import { ClubCustomersList } from '@/components/dashboard/club/club-customers-list';
 import { CustomerDrawer } from '@/components/dashboard/club/customer-drawer';
 import { GroupsDrawer } from '@/components/dashboard/club/groups-drawer';
 import { ManualBookingDrawer } from '@/components/dashboard/club/manual-booking-drawer';
+import { SmsCampaignsDrawer } from '@/components/dashboard/club/sms-campaigns-drawer';
 import DashboardShell from '@/components/dashboard/layout/dashboard-shell';
 import AppCard from '@/components/shared/app-card';
 import { ConfirmDialog } from '@/components/shared/confirm-dialog';
@@ -41,6 +42,7 @@ export default function ClubPage() {
     null,
   );
   const [groupsDrawerOpen, setGroupsDrawerOpen] = useState(false);
+  const [smsDrawerOpen, setSmsDrawerOpen] = useState(false);
   const [bookingCustomer, setBookingCustomer] = useState<ClubCustomer | null>(
     null,
   );
@@ -100,6 +102,15 @@ export default function ClubPage() {
           </div>
 
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={() => setSmsDrawerOpen(true)}
+              data-testid="open-sms-campaigns"
+            >
+              <MessageSquare size={16} />
+              ارسال پیامک گروهی
+            </Button>
             <Button variant="outline" onClick={() => setGroupsDrawerOpen(true)}>
               مدیریت گروه‌ها
             </Button>
@@ -191,6 +202,11 @@ export default function ClubPage() {
       <GroupsDrawer
         open={groupsDrawerOpen}
         onOpenChange={setGroupsDrawerOpen}
+      />
+
+      <SmsCampaignsDrawer
+        open={smsDrawerOpen}
+        onOpenChange={setSmsDrawerOpen}
       />
 
       <ManualBookingDrawer

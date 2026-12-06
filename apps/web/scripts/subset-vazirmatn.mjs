@@ -96,7 +96,7 @@ async function main() {
     if (BASE_CHARS.has(ch.codePointAt(0))) text += ch;
   }
 
-  // eslint-disable-next-line no-console
+   
   console.log(
     `[subset-vazirmatn] مجموعهٔ نهایی: ${new Set(text).size} نویسهٔ یکتا`,
   );
@@ -108,14 +108,14 @@ async function main() {
 
   await writeFile(OUTPUT, subsetted);
 
-  // eslint-disable-next-line no-console
+   
   console.log(
     `[subset-vazirmatn] خروجی: ${relative(ROOT, OUTPUT)} (${subsetted.length} بایت)`,
   );
 }
 
 main().catch(err => {
-  // eslint-disable-next-line no-console
+   
   console.error('[subset-vazirmatn] خطا:', err);
   process.exit(1);
 });

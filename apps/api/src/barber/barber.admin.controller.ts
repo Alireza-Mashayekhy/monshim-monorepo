@@ -18,6 +18,7 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 
 import { BarberService } from './barber.service';
 import { AdminUpdateSlugDto } from './dto/admin-update-slug.dto';
+import { BarberManagementQueryDto } from './dto/barber-management-query.dto';
 import { BarberQueryDto } from './dto/barber-query.dto';
 import { ReviewBarberDto } from './dto/review-barber.dto';
 import { SetBarberActiveDto } from './dto/set-barber-active.dto';
@@ -38,9 +39,15 @@ export class BarberAdminController {
     );
   }
 
-  /** همهٔ آرایشگرها برای مدیریت فعال/غیرفعال‌سازی و حذف */
+  /**
+   * همهٔ آرایشگرها برای مدیریت فعال/غیرفعال‌سازی و حذف.
+   *
+   * فیلترها: جستجو + صفحه‌بندی (مشترک) + `provinceId`/`cityId` + فیلترهای
+   * وضعیتی `display`/`approval` — همه در `findAllForAdminManagement` اعمال
+   * می‌شوند و نتیجه همراه با pagination برمی‌گردد.
+   */
   @Get('management')
-  findAllForManagement(@Query() query: BarberQueryDto) {
+  findAllForManagement(@Query() query: BarberManagementQueryDto) {
     return this.barberService.findAllForAdminManagement(query);
   }
 

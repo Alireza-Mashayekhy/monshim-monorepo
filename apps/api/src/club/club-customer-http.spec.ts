@@ -8,6 +8,7 @@ import request from 'supertest';
 import { ClubController } from './club.controller';
 import { ClubService } from './club.service';
 import { ClubCustomer } from './entities/club-customer.entity';
+import { SmsCampaignService } from './sms-campaign.service';
 
 /**
  * تست مسیر HTTP واقعی «ویرایش مشتری باشگاه».
@@ -81,7 +82,10 @@ describe('PATCH /club/customers/:id — ویرایش مشتری (مسیر HTTP)'
 
     const moduleRef = await Test.createTestingModule({
       controllers: [ClubController],
-      providers: [{ provide: ClubService, useValue: service }],
+      providers: [
+        { provide: ClubService, useValue: service },
+        { provide: SmsCampaignService, useValue: {} },
+      ],
     })
       .overrideGuard(AuthGuard)
       .useValue({

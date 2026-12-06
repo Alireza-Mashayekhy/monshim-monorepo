@@ -44,6 +44,15 @@ const TICKET_PRIORITY_LABELS: Record<string, string> = {
 /** حداکثر طول متن پیام تیکت که در اعلان بله نمایش داده می‌شود */
 const TICKET_MESSAGE_PREVIEW_LENGTH = 1_000;
 
+/** دادهٔ اعلان «بازپرداخت مشتری در انتظار واریز دستی» — بین سرویس‌های پرداخت مشترک است. */
+export interface CustomerRefundQueuedPayload {
+  customerUserId: number;
+  barberUserId?: number;
+  bookingId: string;
+  paymentId?: string;
+  amount: number;
+}
+
 @Injectable()
 export class BaleNotificationService {
   private readonly logger = new Logger(BaleNotificationService.name);
@@ -568,6 +577,58 @@ export class BaleNotificationService {
     } catch (error: unknown) {
       this.logger.warn(
         `ارسال اعلان تیکت جدید به بله ناموفق بود: ${this.describeError(error)}`,
+      );
+    }
+  }
+
+  /**
+   * ۱۰) اعلان «بازپرداخت مشتری در انتظار واریز دستی»
+   *
+   * هر بار که با لغو/ردِ پرداخت، پولی در صف بازپرداخت دستی مشتری قرار
+   * می‌گیرد، ادمین‌ها در بله خبردار می‌شوند تا بدانند «ما باید بپردازیم»
+   * و واریز دستی را فراموش نکنند. (نمایش همین موارد در پنل ادمین:
+   * کارت «پرداختی به مشتریان» در صفحهٔ تراکنش‌ها.)
+   */
+  async notifyCustomerRefundQueued(
+    params: CustomerRefundQueuedPayload,
+  ): Promise<void> {
+    if (!this.baleClient.isEnabled()) return;
+
+    try {
+      const customer = await this.userRepo.findOne({
+        where: { id: params.customerUserId },
+      });
+      const customerName =
+        customer?.fullName?.trim() || `کاربر #${params.customerUserId}`;
+      const phone = customer?.phone ? toFaDigits(customer.phone) : '—';
+
+      let salonName = '—';
+      if (params.barberUserId) {
+        const barber = await this.barberProfileRepo.findOne({
+          where: { userId: params.barberUserId },
+        });
+        salonName = barber?.salonName?.trim() || '—';
+      }
+
+      const lines = [
+        '🔴 بازپرداخت مشتری در انتظار واریز دستی',
+        DIVIDER,
+        `👤 مشتری: ${customerName}`,
+        `📱 موبایل: ${phone}`,
+        `💈 سالن: ${salonName}`,
+        '',
+        `💵 مبلغ بازپرداخت: ${formatToman(params.amount)}`,
+        `🎫 رزرو: ${params.bookingId}`,
+        ...(params.paymentId ? [`💳 شناسه پرداخت: ${params.paymentId}`] : []),
+        `🕒 زمان ثبت: ${formatTehranDateTime(new Date())}`,
+        '',
+        '⚠️ این مبلغ هنوز دستی واریز نشده است؛ در پنل ادمین ← تراکنش‌ها قابل پیگیری است.',
+      ];
+
+      await this.baleClient.broadcastToAdmins(lines.join('\n'));
+    } catch (error: unknown) {
+      this.logger.warn(
+        `ارسال اعلان بازپرداخت مشتری به بله ناموفق بود: ${this.describeError(error)}`,
       );
     }
   }

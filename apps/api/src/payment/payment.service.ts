@@ -10,7 +10,10 @@ import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import axios from 'axios';
-import { BaleNotificationService } from 'src/bale/bale-notification.service';
+import {
+  BaleNotificationService,
+  CustomerRefundQueuedPayload,
+} from 'src/bale/bale-notification.service';
 import { BarberProfile } from 'src/barber/entities/barber.entity';
 import { BarberWorkHours } from 'src/barber/entities/barber-work-hours.entity';
 import { getBookingClock, isBookingSlotInPast } from 'src/booking/booking-time';
@@ -2129,6 +2132,8 @@ export class PaymentService {
     let refunded = false;
     let newlyPaidBookingId: string | null = null;
     let newlyPaidBookingIds: string[] = [];
+    /** بازپرداختی که داخل تراکنش صف شد — بعد از commit به بله اعلان می‌دهیم. */
+    let queuedRefund: CustomerRefundQueuedPayload | null = null;
 
     await this.dataSource.transaction(async manager => {
       const lockedBookings = targetBookingIds.length
@@ -2208,6 +2213,13 @@ export class PaymentService {
           // مشتری کل مبلغی که داده (بیعانه + کمیسیون) را پس می‌گیرد.
           customerRefundAmount: amount,
         });
+        queuedRefund = {
+          customerUserId: booking.customerId,
+          barberUserId,
+          bookingId: booking.id,
+          paymentId: payment.id,
+          amount,
+        };
         refunded = true;
         return;
       }
@@ -2232,6 +2244,13 @@ export class PaymentService {
       );
     }
 
+    // اعلان بله بعد از commit: بدهیِ در انتظار واریز دستی به مشتری.
+    if (queuedRefund) {
+      void this.baleNotificationService?.notifyCustomerRefundQueued(
+        queuedRefund,
+      );
+    }
+
     return { refunded };
   }
 
@@ -2247,6 +2266,8 @@ export class PaymentService {
     const createdBookings: Booking[] = [];
     const holdOrderId = meta.holdOrderId ? String(meta.holdOrderId) : null;
     let refunded = false;
+    /** بازپرداختِ پر شدنِ ساعت — بعد از commit به بله اعلان می‌دهیم. */
+    let queuedRefund: CustomerRefundQueuedPayload | null = null;
 
     await this.dataSource.transaction(async manager => {
       /**
@@ -2281,6 +2302,15 @@ export class PaymentService {
           paymentId: payment.id,
           amount: Number(payment.amount),
         });
+        queuedRefund = {
+          customerUserId: payment.userId,
+          ...(Number(meta.barberUserId) > 0
+            ? { barberUserId: Number(meta.barberUserId) }
+            : {}),
+          bookingId: holdOrderId || payment.orderId,
+          paymentId: payment.id,
+          amount: Number(payment.amount),
+        };
         payment.metadata = JSON.stringify({ ...meta, refundQueued: true });
         await manager.getRepository(Payment).save(payment);
 
@@ -2406,6 +2436,13 @@ export class PaymentService {
       void this.baleNotificationService?.notifyOnlineBookingPaid(
         payment,
         createdBookings.map(booking => booking.id),
+      );
+    }
+
+    // اعلان بله بعد از commit: بدهیِ در انتظار واریز دستی به مشتری.
+    if (queuedRefund) {
+      void this.baleNotificationService?.notifyCustomerRefundQueued(
+        queuedRefund,
       );
     }
 

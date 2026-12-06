@@ -4,6 +4,8 @@ import http from 'node:http';
 const port = 43101;
 let options = {};
 let events = [];
+/** کمپین‌های ارسال گروهی پیامک — state بین درخواست‌ها. */
+let campaigns = [];
 
 const user = () => ({
   id: 42,
@@ -103,10 +105,14 @@ http
     if (path === '/__test/reset') {
       options = {};
       events = [];
+      campaigns = [];
       return send(res, 200, {});
     }
     if (path === '/__test/config') {
       options = { ...options, ...(await readBody(req)) };
+      if (Array.isArray(options.seedCampaigns)) {
+        campaigns = options.seedCampaigns;
+      }
       return send(res, 200, options);
     }
     if (path === '/__test/events') return send(res, 200, events);
@@ -250,9 +256,31 @@ http
       events.push({ path, phase: 'body', body });
       return send(res, 200, { userId: 73, slug: body.slug, previousSlug });
     }
+    // لوکیشن عمومی برای فیلترهای استان/شهر در پنل ادمین (و مودال انتخاب شهر).
+    // مسیرهای cityScenario زودتر پاس می‌دهند و رفتار سناریوهای قبلی دست‌نخورده می‌ماند.
+    if (path === '/api/locations/provinces') {
+      return send(res, 200, [
+        { id: 1, name: 'تهران' },
+        { id: 2, name: 'اصفهان' },
+      ]);
+    }
+    if (path === '/api/locations/provinces/1/cities') {
+      return send(res, 200, [{ id: 12, name: 'تهران', provinceId: 1 }]);
+    }
+    if (path === '/api/locations/provinces/2/cities') {
+      return send(res, 200, [{ id: 31, name: 'اصفهان', provinceId: 2 }]);
+    }
     if (path === '/api/admin/barber/management') {
       const accountActive = options.managementAccountActive ?? true;
       const visible = options.managementVisible ?? true;
+      // ثبت پارامترهای کوئری تا تست‌ها بتوانند فیلترهای ارسال‌شده از UI را ببینند.
+      events.push({
+        path,
+        phase: 'query',
+        query: Object.fromEntries(
+          new URL(req.url, `http://127.0.0.1:${port}`).searchParams,
+        ),
+      });
       return send(res, 200, [
         {
           id: 73,
@@ -333,6 +361,189 @@ http
       });
     }
     if (path === '/api/wallet/balance') return send(res, 200, { balance: 0 });
+
+    // ── فرم «ثبت نوبت دستی» داشبورد (تست viewport/کیبورد موبایل) ──
+    if (path === '/api/services/my-services') {
+      return send(res, 200, [
+        {
+          id: 'service-1',
+          name: 'کوتاهی مو',
+          price: 150000,
+          depositPrice: 0,
+          durationMinutes: 30,
+        },
+      ]);
+    }
+    if (path === '/api/barber/profile/work-hours') {
+      return send(res, 200, [
+        { id: 'wh-1', dayOfWeek: 1, startAt: '09:00', endAt: '18:00' },
+      ]);
+    }
+    if (path === '/api/bookings/available-slots') {
+      return send(res, 200, { slots: ['09:00', '09:30', '10:00'] });
+    }
+    if (path === '/api/user-subscriptions/current') {
+      // `seedSubscription` فقط برای تست‌هایی که شرط سهمیهٔ ارسال گروهی را
+      // می‌سنجند ست می‌شود؛ بقیه مثل قبل null می‌بینند.
+      return send(res, 200, options.seedSubscription ?? null);
+    }
+    if (path === '/api/club/customers' && req.method === 'POST') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 201, {
+        id: 'cust-new-1',
+        fullName: body.fullName,
+        phone: body.phone,
+      });
+    }
+    if (path === '/api/bookings/manual' && req.method === 'POST') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 201, { id: 'booking-new-1' });
+    }
+
+    // ── ارسال گروهی پیامک باشگاه مشتریان (کمپین) ──
+    const clubCustomers = [
+      { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: null },
+      { id: '22222222-2222-4222-8222-222222222222', fullName: 'مریم احمدی', phone: '09352222222', groupId: null },
+      { id: '33333333-3333-4333-8333-333333333333', fullName: 'سارا کریمی', phone: '09193333333', groupId: null },
+      { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: null },
+      { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: null },
+    ];
+
+    if (path === '/api/club/customers' && req.method === 'GET') {
+      const query = Object.fromEntries(
+        new URL(req.url, `http://127.0.0.1:${port}`).searchParams,
+      );
+      events.push({ path, phase: 'query', query });
+      const search = (query.search ?? '').trim();
+      const filtered = search
+        ? clubCustomers.filter(
+            customer =>
+              customer.fullName.includes(search) ||
+              customer.phone.includes(search),
+          )
+        : clubCustomers;
+      const limit = Number(query.limit ?? 10);
+      const page = Number(query.page ?? 1);
+      return send(res, 200, {
+        data: filtered,
+        pagination: {
+          page,
+          limit,
+          total: filtered.length,
+          totalPages: Math.max(1, Math.ceil(filtered.length / limit)),
+        },
+      });
+    }
+
+    if (path === '/api/club/campaigns' && req.method === 'POST') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      const recipients = (body.customerIds ?? []).map(id => {
+        const customer = clubCustomers.find(item => item.id === id);
+        return {
+          fullName: customer?.fullName ?? 'مشتری',
+          phone: customer?.phone ?? '09120000000',
+        };
+      });
+      const campaign = {
+        id: `camp-${campaigns.length + 1}`,
+        status: 'pending',
+        message: body.message,
+        recipientCount: recipients.length,
+        sentCount: 0,
+        recipients,
+        reviewNote: null,
+        reviewedAt: null,
+        sentAt: null,
+        sendError: null,
+        createdAt: new Date().toISOString(),
+      };
+      campaigns = [campaign, ...campaigns];
+      return send(res, 201, campaign);
+    }
+    if (path === '/api/club/campaigns' && req.method === 'GET') {
+      return send(res, 200, campaigns);
+    }
+
+    const withAdminFields = campaign => ({
+      ...campaign,
+      salonName: 'سالن آزمایشی',
+      barberFullName: 'آرایشگر نمونه',
+      barberPhone: '09120000073',
+      packId: campaign.packId ?? null,
+      cost: campaign.cost ?? null,
+    });
+
+    if (path === '/api/admin/sms-campaigns' && req.method === 'GET') {
+      const query = Object.fromEntries(
+        new URL(req.url, `http://127.0.0.1:${port}`).searchParams,
+      );
+      events.push({ path, phase: 'query', query });
+      const filtered = query.status
+        ? campaigns.filter(campaign => campaign.status === query.status)
+        : campaigns;
+      const list = filtered.map(withAdminFields);
+      const limit = Number(query.limit ?? 10);
+      return send(res, 200, {
+        data: list,
+        pagination: {
+          page: Number(query.page ?? 1),
+          limit,
+          total: list.length,
+          totalPages: Math.max(1, Math.ceil(list.length / limit)),
+        },
+      });
+    }
+
+    const campaignAction = path.match(
+      /^\/api\/admin\/sms-campaigns\/([^/]+)\/(approve|reject|retry)$/,
+    );
+    if (campaignAction && req.method === 'PATCH') {
+      const [, id, action] = campaignAction;
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      const campaign = campaigns.find(item => item.id === id);
+      if (!campaign) return send(res, 404, null);
+      if (action === 'approve') {
+        Object.assign(campaign, {
+          status: 'sent',
+          sentAt: new Date().toISOString(),
+          sentCount: campaign.recipientCount,
+          packId: 'pack-e2e',
+          cost: 60,
+          sendError: null,
+          reviewedAt: new Date().toISOString(),
+        });
+      } else if (action === 'reject') {
+        Object.assign(campaign, {
+          status: 'rejected',
+          reviewedAt: new Date().toISOString(),
+          reviewNote: body.note ?? null,
+        });
+      } else {
+        Object.assign(campaign, {
+          status: 'sent',
+          sentAt: new Date().toISOString(),
+          sentCount: campaign.recipientCount,
+          packId: 'pack-e2e-retry',
+          cost: 60,
+          sendError: null,
+        });
+      }
+      return send(res, 200, withAdminFields(campaign));
+    }
+
+    const campaignDetail = path.match(
+      /^\/api\/admin\/sms-campaigns\/([^/]+)$/,
+    );
+    if (campaignDetail && req.method === 'GET') {
+      const campaign = campaigns.find(item => item.id === campaignDetail[1]);
+      if (!campaign) return send(res, 404, null);
+      return send(res, 200, withAdminFields(campaign));
+    }
+
     return send(res, 200, []);
   })
   .listen(port, '0.0.0.0');

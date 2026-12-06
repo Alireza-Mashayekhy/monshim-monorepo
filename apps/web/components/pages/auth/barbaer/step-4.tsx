@@ -216,7 +216,8 @@ export default function BarbaerStep4({ onSubmit }: Step4Props) {
                     </p>
                   ) : (
                     <p className="text-[10px] text-gray-400 font-medium">
-                      بین ۱۰۰ هزار تومان تا ۳۰٪ مبلغ کل
+                      اختیاری (در صورت عدم تعیین بیعانه، کل مبلغ دریافت
+                      می‌شود)
                     </p>
                   )}
                 </div>

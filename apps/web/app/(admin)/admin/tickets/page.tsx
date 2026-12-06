@@ -40,7 +40,9 @@ export default function AdminTicketsPage() {
   const total = data?.pagination?.total ?? 0;
 
   return (
-    <div className="flex h-[calc(100dvh-5rem)] flex-col gap-4 sm:h-[calc(100dvh-5.5rem)] md:h-[calc(100dvh-2.5rem)] lg:flex-row">
+    // `--vvh` به‌جای `100dvh`: با باز شدن کیبورد (چت تیکت) ارتفاع با
+    // viewport بصری جمع می‌شود تا نوار پیام بالای کیبورد بماند.
+    <div className="flex h-[calc(var(--vvh,100dvh)-5rem)] flex-col gap-4 sm:h-[calc(var(--vvh,100dvh)-5.5rem)] md:h-[calc(var(--vvh,100dvh)-2.5rem)] lg:flex-row">
       {/* لیست تیکت‌ها */}
       <div
         className={`${

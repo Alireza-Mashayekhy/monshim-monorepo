@@ -178,7 +178,7 @@ export function ServiceDrawer({
           />
           <RHFNumberInput
             name="depositPrice"
-            label="بیعانه (اختیاری)"
+            label="بیعانه — اختیاری (در صورت عدم تعیین بیعانه، کل مبلغ دریافت می‌شود)"
             outputType="string"
             placeholder="بین ۱۰۰ هزار تومان تا ۳۰٪ مبلغ کل"
             allowDecimal={false}
