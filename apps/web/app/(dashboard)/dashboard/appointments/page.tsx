@@ -16,7 +16,7 @@ import FadeIn from '@/components/shared/fade-in';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useDebounce } from '@/hooks/use-debounce';
-import { useBarberBookings } from '@/services/features/booking/hooks';
+import { usePendingBookingsCount } from '@/hooks/use-pending-bookings-count';
 
 const FILTER_KEYS: AppointmentFilterKey[] = [
   'pending',
@@ -59,14 +59,11 @@ function AppointmentsContent() {
 
   /**
    * تعداد درخواست‌های باز برای نشان‌دادن روی تب.
-   * همان query خلاصهٔ بالای صفحه است؛ React Query آن را دوباره از شبکه
-   * نمی‌گیرد و فقط نتیجهٔ کش‌شده را به اشتراک می‌گذارد.
+   *
+   * از همان هوک مشترکی می‌آید که بدج منوی داشبورد، تا عدد منو و عدد تب هیچ‌وقت
+   * اختلاف نداشته باشند (هر دو با یک کلید کش و یک invalidate به‌روز می‌شوند).
    */
-  const { data: pendingData } = useBarberBookings({
-    status: 'pending',
-    limit: 100,
-  });
-  const pendingCount = pendingData?.data?.length ?? 0;
+  const { count: pendingCount } = usePendingBookingsCount();
 
   const debouncedSearch = useDebounce(search, 400);
 

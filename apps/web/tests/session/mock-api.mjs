@@ -418,6 +418,35 @@ http
     }
     if (path === '/api/wallet/balance') return send(res, 200, { balance: 0 });
 
+    /**
+     * نوبت‌های آرایشگر — برای بدج «در انتظار تایید» در منو/تب/کارت خلاصه.
+     * تعداد از `pendingBookingCount` خوانده می‌شود تا تست بتواند عدد دلخواه
+     * را بگذارد؛ پیش‌فرض صفر است تا بقیهٔ تست‌ها دست‌نخورده بمانند.
+     */
+    if (path === '/api/bookings/barber/my') {
+      const query = new URL(req.url, `http://127.0.0.1:${port}`).searchParams;
+      const status = query.get('status');
+      const count =
+        status === 'pending' ? (options.pendingBookingCount ?? 0) : 0;
+      const bookings = Array.from({ length: count }).map((_, index) => ({
+        id: `pending-booking-${index + 1}`,
+        status: 'pending',
+        date: '2026-12-10',
+        time: '10:00',
+        customer: { id: 100 + index, fullName: `مشتری ${index + 1}` },
+        service: { id: 'service-1', name: 'کوتاهی مو', price: 150000 },
+      }));
+      return send(res, 200, {
+        data: bookings,
+        pagination: {
+          page: 1,
+          limit: 100,
+          total: bookings.length,
+          totalPages: 1,
+        },
+      });
+    }
+
     // ── فرم «ثبت نوبت دستی» داشبورد (تست viewport/کیبورد موبایل) ──
     if (path === '/api/services/my-services') {
       return send(res, 200, [

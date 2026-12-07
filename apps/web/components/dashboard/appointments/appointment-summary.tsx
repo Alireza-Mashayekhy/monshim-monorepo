@@ -12,6 +12,7 @@ import Link from 'next/link';
 
 import AppCard from '@/components/shared/app-card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { usePendingBookingsCount } from '@/hooks/use-pending-bookings-count';
 import { toISODate } from '@/lib/jalali';
 import { formatPrice, toPersianDigits } from '@/lib/utils';
 import { useBarberBookings } from '@/services/features/booking/hooks';
@@ -46,12 +47,10 @@ export default function AppointmentSummary() {
   /**
    * شمارش «در انتظار تایید» در همهٔ تاریخ‌ها، نه فقط امروز؛
    * چون رزروهای آنلاین بعد از پرداخت تا تایید آرایشگر در این وضعیت می‌مانند
-   * و ممکن است مربوط به چند روز بعد باشند.
+   * و ممکن است مربوط به چند روز بعد باشند. از هوک مشترک می‌خوانیم تا این کارت
+   * و بدج منو/تب همیشه یک عدد نشان دهند.
    */
-  const { data: pendingData } = useBarberBookings({
-    status: 'pending',
-    limit: 100,
-  });
+  const { count: pendingCount } = usePendingBookingsCount();
 
   if (isLoading) {
     return <SummarySkeleton />;
@@ -66,8 +65,6 @@ export default function AppointmentSummary() {
 
   const count = activeBookings.length;
   const income = activeBookings.reduce((sum, b) => sum + Number(b.price), 0);
-  const pendingCount = pendingData?.data?.length ?? 0;
-
   // نزدیک‌ترین نوبتِ هنوز نرسیده‌ی امروز
   const nowMinutes = new Date().getHours() * 60 + new Date().getMinutes();
 

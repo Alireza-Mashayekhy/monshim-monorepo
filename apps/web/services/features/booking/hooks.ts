@@ -60,11 +60,20 @@ export const useCreateBooking = () => {
   });
 };
 
-export const useBarberBookings = (params: BookingQueryParams) => {
+export const useBarberBookings = (
+  params: BookingQueryParams,
+  /**
+   * امکان خاموش‌کردن درخواست برای مصرف‌کننده‌هایی که فقط «بعضی وقت‌ها» به این
+   * داده نیاز دارند (مثلاً بدج منو که فقط روی آیتم نوبت‌ها رندر می‌شود).
+   * پیش‌فرض `true` است تا رفتار همهٔ فراخوان‌های قبلی دست‌نخورده بماند.
+   */
+  enabled = true,
+) => {
   return useQuery({
     queryKey: ['barber-bookings', params],
     queryFn: () => getBarberBookings(params),
     staleTime: 2 * 60 * 1000,
+    enabled,
   });
 };
 
