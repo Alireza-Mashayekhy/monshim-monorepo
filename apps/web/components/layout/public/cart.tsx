@@ -14,10 +14,12 @@ export default function Cart() {
       </Button>
       <div
         onClick={() => setOpen(false)}
-        className={`fixed top-0 w-screen h-dvh bg-black/40 ${isOpen ? '' : 'hidden'}`}
+        className={`fixed inset-0 bg-black/40 ${isOpen ? '' : 'hidden'}`}
       />
+      {/* مثل منوی موبایل: ارتفاع از `--vvh` (viewport بصری) تا با کیبورد و
+          نوار آدرس هم‌گام بماند. */}
       <div
-        className={`fixed left-0 top-0 bottom-0 bg-white h-dvh min-w-[300px] border-l border-border shadow transition-transform ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
+        className={`fixed left-0 top-0 h-[var(--vvh,100dvh)] bg-white min-w-[300px] border-l border-border shadow transition-transform ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <div className="flex justify-center py-2"></div>
       </div>

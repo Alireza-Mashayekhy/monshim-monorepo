@@ -70,6 +70,25 @@ export const viewport: Viewport = {
   themeColor: '#0b7285',
   width: 'device-width',
   initialScale: 1,
+  /**
+   * `interactive-widget=resizes-content` به Chrome اندروید می‌گوید کادر چیدمان
+   * را با باز شدن کیبورد **کوچک** کند (رفتار پیش‌فرضش)، نه اینکه فقط viewport
+   * بصری را کوچک کند و صفحهٔ زیر را پوشیده نگه دارد.
+   *
+   * چرا مهم است؟ لایهٔ مشترک Overlay ها (`--kb` + `bottom`) هم حالت
+   * `resizes-content` و هم `resizes-visual` را پوشش می‌دهد؛ اما در حالت
+   * `resizes-visual` روی اندروید، کیبورد بخشی از «فضای دید» را می‌پوشاند و
+   * مرورگر می‌تواند صفحه/شیت را ناگهان پن کند. با `resizes-content` ارتفاع
+   * واقعاً کم می‌شود، `--kb` صفر می‌ماند و شیت به‌طور طبیعی روی کیبورد
+   * می‌نشیند؛ بدون هیچ فضای خالی و بدون هیچ پرش. (iOS
+   * `interactive-widget` را نادیده می‌گیرد و همان مسیر `--kb` می‌ماند.)
+   *
+   * توجه: عمداً `maximumScale` یا `userScalable: false` اضافه نشده —
+   * قفل‌کردن zoom دسترس‌پذیری را نقض می‌کند (WCAG 1.4.4) و لایهٔ ما با
+   * zoom هم درست کار می‌کند (`readViewportGeometry` ارتفاع را در `scale`
+   * ضرب می‌کند و `--kb` را صفر نگه می‌دارد).
+   */
+  interactiveWidget: 'resizes-content',
 };
 
 const globalStructuredData = [
