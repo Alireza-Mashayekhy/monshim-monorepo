@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, MessageSquareText, Star, X } from 'lucide-react';
+import { Check, Loader2, MessageSquareText, Star, X } from 'lucide-react';
 import { useState } from 'react';
 
 import CustomPagination from '@/components/shared/custom-pagination';
@@ -96,6 +96,16 @@ export default function AdminReviewsPage() {
 
   const moderateMutation = useModerateBarberReview();
 
+  /**
+   * فقط ردیفی که ادمین روی آن کلیک کرده قفل می‌شود.
+   *
+   * قبلاً `moderateMutation.isPending` روی **همهٔ** ردیف‌ها اعمال می‌شد و بعد
+   * از کلیک، همهٔ دکمه‌ها بی‌دلیل خاکستری می‌شدند.
+   */
+  const pendingReviewId = moderateMutation.isPending
+    ? moderateMutation.variables?.id
+    : undefined;
+
   const handleApprove = (review: BarberReview) => {
     moderateMutation.mutate({
       id: review.id,
@@ -115,6 +125,8 @@ export default function AdminReviewsPage() {
         },
       },
       {
+        // دیالوگ فقط بعد از موفقیت بسته می‌شود؛ در صورت خطا ادمین متن دلیلی
+        // که نوشته از دست نمی‌دهد و می‌تواند دوباره تلاش کند.
         onSuccess: () => {
           setRejectTarget(null);
           setRejectNote('');
@@ -227,6 +239,17 @@ export default function AdminReviewsPage() {
                       <p className="text-xs text-gray-600 leading-5 line-clamp-2 max-w-xs">
                         {review.comment || '—'}
                       </p>
+                      {/*
+                        دلیل رد نظر — بک‌اند برای ادمین `adminNote` را هم
+                        برمی‌گرداند اما قبلاً هیچ‌جا نمایش داده نمی‌شد؛ ادمین
+                        نمی‌توانست ببیند نظری که رد کرده با چه دلیلی رد شده
+                        است (و همکارش چه نوشته).
+                      */}
+                      {review.status === 'rejected' && review.adminNote?.trim() && (
+                        <p className="mt-1 text-[11px] leading-5 text-red-600">
+                          دلیل رد: {review.adminNote}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-gray-500">
                       {formatDate(review.createdAt)}
@@ -247,9 +270,13 @@ export default function AdminReviewsPage() {
                             variant="outline"
                             className="h-8 gap-1 border-green-200 text-green-600 hover:bg-green-50 hover:text-green-700"
                             onClick={() => handleApprove(review)}
-                            disabled={moderateMutation.isPending}
+                            disabled={pendingReviewId === review.id}
                           >
-                            <Check size={13} />
+                            {pendingReviewId === review.id ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Check size={13} />
+                            )}
                             تایید
                           </Button>
                         )}
@@ -262,7 +289,7 @@ export default function AdminReviewsPage() {
                               setRejectTarget(review);
                               setRejectNote('');
                             }}
-                            disabled={moderateMutation.isPending}
+                            disabled={pendingReviewId === review.id}
                           >
                             <X size={13} />
                             رد
@@ -331,6 +358,7 @@ export default function AdminReviewsPage() {
             <Button
               variant="outline"
               className="flex-1"
+              disabled={moderateMutation.isPending}
               onClick={() => {
                 setRejectTarget(null);
                 setRejectNote('');
@@ -344,6 +372,9 @@ export default function AdminReviewsPage() {
               onClick={handleRejectSubmit}
               disabled={moderateMutation.isPending}
             >
+              {moderateMutation.isPending && (
+                <Loader2 size={14} className="animate-spin" />
+              )}
               رد کردن نظر
             </Button>
           </DialogFooter>

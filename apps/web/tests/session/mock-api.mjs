@@ -26,6 +26,43 @@ const defaultAutomaticSmsSettings = () => ({
 let automaticSmsSettings = defaultAutomaticSmsSettings();
 
 /**
+ * نظرات نمونهٔ پنل ادمین — هر وضعیت یکی، تا تب‌ها و عملیات تایید/رد
+ * واقعاً قابل سنجش باشند. `options.adminReviews` می‌تواند جایگزینش شود.
+ */
+const defaultAdminReviews = () => [
+  {
+    id: 'review-pending',
+    rating: 5,
+    comment: 'سالن تمیز و آرایشگر خوش‌برخورد بود.',
+    status: 'pending',
+    adminNote: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    customer: { id: 11, fullName: 'مریم احمدی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+  {
+    id: 'review-approved',
+    rating: 4,
+    comment: 'کارش حرف نداشت.',
+    status: 'approved',
+    adminNote: null,
+    createdAt: '2026-11-20T10:00:00.000Z',
+    customer: { id: 12, fullName: 'علی رضایی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+  {
+    id: 'review-rejected',
+    rating: 1,
+    comment: 'نظر توهین‌آمیز برای تست',
+    status: 'rejected',
+    adminNote: 'محتوای نامناسب',
+    createdAt: '2026-11-10T10:00:00.000Z',
+    customer: { id: 13, fullName: 'کاربر آزمایشی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+];
+
+/**
  * پلن‌هایی که یک کد تخفیف می‌تواند به آن‌ها محدود شود — هر دو نوع، چون
  * کد تخفیف هم اشتراک پیامکی و هم صفحهٔ اختصاصی را پوشش می‌دهد.
  *
@@ -160,6 +197,9 @@ http
     if (path === '/__test/reset') {
       options = {};
       events = [];
+      // نظرات نمونه هم هر بار از نو ساخته می‌شوند تا تایید/ردِ تست قبلی روی
+      // تست بعدی اثر نگذارد.
+      options.adminReviews = defaultAdminReviews();
       campaigns = [];
       automaticSmsSettings = defaultAutomaticSmsSettings();
       return send(res, 200, {});
@@ -485,6 +525,86 @@ http
       const body = await readBody(req);
       events.push({ path, phase: 'body', body });
       return send(res, 201, { id: 'booking-new-1' });
+    }
+
+    /**
+     * نظرات برای بررسی در پنل ادمین (`/admin/reviews`).
+     *
+     * این مسیر عمداً «سخت‌گیر» است: `status` را فقط از مقادیر مجاز می‌پذیرد و
+     * در غیر این صورت ۴۰۰ برمی‌گرداند — دقیقاً مثل `ValidationPipe` واقعی که
+     * با `forbidNonWhitelisted` کار می‌کند. هدف این است که رگرسیون «۴۰۰ روی
+     * لیست نظرات» در e2e هم دیده شود، نه فقط در تست‌های HTTP بک‌اند.
+     */
+    if (path === '/api/admin/barber-reviews') {
+      const query = new URL(req.url, `http://127.0.0.1:${port}`).searchParams;
+      const status = query.get('status');
+      events.push({
+        path,
+        phase: 'query',
+        query: Object.fromEntries(query),
+      });
+
+      if (
+        status !== null &&
+        !['pending', 'approved', 'rejected', 'all'].includes(status)
+      ) {
+        return send(res, 400, {
+          message: ['property status should not exist'],
+        });
+      }
+
+      const seed = options.adminReviews ?? defaultAdminReviews();
+      const filtered =
+        status && status !== 'all'
+          ? seed.filter(review => review.status === status)
+          : seed;
+
+      return send(res, 200, {
+        data: filtered,
+        pagination: {
+          page: Number(query.get('page') ?? 1),
+          limit: Number(query.get('limit') ?? 10),
+          total: filtered.length,
+          totalPages: 1,
+        },
+      });
+    }
+
+    const moderateMatch = path.match(/^\/api\/admin\/barber-reviews\/([^/]+)$/);
+    if (moderateMatch && req.method === 'PATCH') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+
+      if (!['approved', 'rejected'].includes(body?.status)) {
+        return send(res, 400, {
+          message: ['status must be one of the following values: approved, rejected'],
+        });
+      }
+
+      options.moderatedReviews = [
+        ...(options.moderatedReviews ?? []),
+        { id: moderateMatch[1], ...body },
+      ];
+
+      // ردیف واقعی هم به‌روز می‌شود تا لیست بعد از invalidate همان وضعیت
+      // جدید را نشان دهد (نه وضعیت کهنه).
+      const seeded = options.adminReviews ?? defaultAdminReviews();
+      const target = seeded.find(review => review.id === moderateMatch[1]);
+      if (target) target.status = body.status;
+
+      // شکل پاسخ با `ResponseInterceptor` واقعی یکی است:
+      // `{ status, message, data }` — پیام موفقیت در `message` می‌نشیند.
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(
+        JSON.stringify({
+          status: 200,
+          message:
+            body.status === 'approved'
+              ? 'نظر با موفقیت تایید شد'
+              : 'نظر رد شد',
+          data: target ?? { id: moderateMatch[1], status: body.status },
+        }),
+      );
     }
 
     // ── ارسال گروهی پیامک باشگاه مشتریان (کمپین) ──

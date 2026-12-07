@@ -7,15 +7,17 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { QueryDto } from 'src/common/database/query';
 import { Roles } from 'src/common/decorators/roles.decorator';
 import { Role } from 'src/common/enum/role.enum';
 import { AuthGuard } from 'src/common/guards/auth.guard';
 import { RolesGuard } from 'src/common/guards/roles.guard';
 
 import { BarberReviewService } from './barber-review.service';
+import {
+  ADMIN_REVIEW_STATUS_ALL,
+  AdminBarberReviewQueryDto,
+} from './dto/admin-barber-review-query.dto';
 import { ModerateBarberReviewDto } from './dto/moderate-barber-review.dto';
-import { BarberReviewStatus } from './entities/barber-review.entity';
 
 @UseGuards(AuthGuard, RolesGuard)
 @Roles(Role.Admin)
@@ -23,15 +25,23 @@ import { BarberReviewStatus } from './entities/barber-review.entity';
 export class BarberReviewAdminController {
   constructor(private readonly reviewService: BarberReviewService) {}
 
-  // لیست نظرات (با فیلتر وضعیت و جستجو)
+  /**
+   * لیست نظرات (با فیلتر وضعیت و جستجو).
+   *
+   * `status` بخشی از DTO است، نه یک `@Query('status')` جدا. قبلاً جدا بود و
+   * چون در `QueryDto` اعلام نشده بود، `ValidationPipe` سراسری (با
+   * `forbidNonWhitelisted: true`) هر درخواست صفحهٔ ادمین را با ۴۰۰ رد می‌کرد:
+   * «property status should not exist». حالا مقدار نامعتبر → ۴۰۰ روشن و
+   * مقدار معتبر → فیلتر واقعی.
+   */
   @Get()
-  findAll(
-    @Query() query: QueryDto,
-    @Query('status') status?: BarberReviewStatus,
-  ) {
+  findAll(@Query() query: AdminBarberReviewQueryDto) {
+    const status =
+      query.status === ADMIN_REVIEW_STATUS_ALL ? undefined : query.status;
+
     return this.reviewService.listForAdmin({
       ...query,
-      status: status || undefined,
+      status,
     });
   }
 
