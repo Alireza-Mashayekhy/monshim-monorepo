@@ -1,8 +1,20 @@
 'use client';
 
-import { Loader2, MessageSquare, Plus, Search, Send, X } from 'lucide-react';
+import {
+  Cake,
+  Loader2,
+  MessageSquare,
+  Plus,
+  Search,
+  Send,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 
+import { BirthdaySmsPanel } from '@/components/dashboard/club/birthday-sms-panel';
+import { WinbackSmsPanel } from '@/components/dashboard/club/winback-sms-panel';
 import { SmsStatusBadge } from '@/components/shared/sms-status-badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -47,16 +59,23 @@ const formatDate = (value: string | null | undefined) => {
 };
 
 /**
- * ارسال پیامک گروهی از باشگاه مشتریان (پنل آرایشگر).
+ * مرکز پیامک باشگاه مشتریان (پنل آرایشگر) — سه تب در یک دراور:
  *
- * دو نما: «کمپین‌ها» (فهرست وضعیت‌ها + دلیل رد/خطا) و «کمپین جدید»
- * (انتخاب مشتریان + متن). ثبت فقط status=pending می‌سازد؛ ارسال واقعی
- * پس از تأیید ادمین انجام می‌شود.
+ *  • **ارسال گروهی**: جریان قبلی، بدون تغییر. کمپین pending می‌سازد و
+ *    پس از تأیید ادمین ارسال می‌شود.
+ *  • **تولد**: پیامک خودکار روز تولد، ساعت ۹ صبح تهران (بدون تأیید ادمین).
+ *  • **ترمیم**: پیامک خودکار ماهانه + ارسال دستی برای مشتریان انتخاب‌شده
+ *    (با تأیید ادمین، چون متن دلخواه است).
+ *
+ * چرا تب و نه صفحهٔ جدید؟ کاربر «باشگاه مشتریان» را باز می‌کند و انتظار
+ * دارد همهٔ کارهای پیامکی همان‌جا باشد؛ صفحهٔ جدا یعنی گم‌شدن مسیر و
+ * دوباره‌فروشی قابلیت.
  */
 export function SmsCampaignsDrawer({
   open,
   onOpenChange,
 }: SmsCampaignsDrawerProps) {
+  const [tab, setTab] = useState<'bulk' | 'birthday' | 'winback'>('bulk');
   const [view, setView] = useState<'list' | 'compose'>('list');
 
   // نمای لیست
@@ -194,20 +213,54 @@ export function SmsCampaignsDrawer({
   return (
     <Drawer open={open} onOpenChange={resetAndClose}>
       <DrawerContent className="max-h-[92dvh] flex flex-col">
-        <DrawerHeader className="text-right">
+        <DrawerHeader className="text-right pb-2">
           <DrawerTitle className="flex items-center gap-2 justify-start">
             <MessageSquare size={18} className="text-primary-600" />
-            {view === 'list' ? 'ارسال پیامک گروهی' : 'کمپین جدید'}
+            مرکز پیامک باشگاه
           </DrawerTitle>
           <DrawerDescription>
-            {view === 'list'
-              ? 'کمپین‌های شما پس از تأیید ادمین ارسال می‌شوند'
-              : `حداکثر ${SMS_CAMPAIGN_MAX_RECIPIENTS} گیرنده در هر کمپین`}
+            پیامک گروهی، تبریک تولد و دعوت بازگشت مشتری — همه از یک‌جا
           </DrawerDescription>
         </DrawerHeader>
 
+        {/* تب‌ها — هنگام اجرای کمپین گروهی قفل می‌شوند تا متن نیمه‌کاره گم نشود */}
+        <div
+          role="tablist"
+          aria-label="نوع پیامک"
+          className="mx-4 mb-3 grid grid-cols-3 gap-1 rounded-2xl bg-gray-100/80 p-1"
+        >
+          <TabButton
+            active={tab === 'bulk'}
+            onClick={() => setTab('bulk')}
+            icon={<Users size={14} />}
+            label="گروهی"
+            disabled={view === 'compose'}
+            testId="tab-bulk"
+          />
+          <TabButton
+            active={tab === 'birthday'}
+            onClick={() => setTab('birthday')}
+            icon={<Cake size={14} />}
+            label="تولد 🎂"
+            disabled={view === 'compose'}
+            testId="tab-birthday"
+          />
+          <TabButton
+            active={tab === 'winback'}
+            onClick={() => setTab('winback')}
+            icon={<Sparkles size={14} />}
+            label="ترمیم"
+            disabled={view === 'compose'}
+            testId="tab-winback"
+          />
+        </div>
+
         <div className="px-4 overflow-y-auto flex-1">
-          {view === 'list' ? (
+          {tab === 'birthday' ? (
+            <BirthdaySmsPanel />
+          ) : tab === 'winback' ? (
+            <WinbackSmsPanel />
+          ) : view === 'list' ? (
             <CampaignsList
               campaigns={campaigns}
               isLoading={campaignsLoading}
@@ -231,49 +284,88 @@ export function SmsCampaignsDrawer({
           )}
         </div>
 
-        <div className="px-4 pt-3 pb-4 border-t flex items-center justify-between gap-2">
-          {view === 'list' ? (
-            <>
-              <span className="text-xs text-gray-500">
-                {(campaigns?.length ?? 0).toLocaleString('fa-IR')} کمپین ثبت
-                شده
-              </span>
-              <Button
-                className="gap-2"
-                onClick={() => setView('compose')}
-                data-testid="new-campaign-button"
-              >
-                <Plus size={16} />
-                کمپین جدید
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setView('list')}
-                disabled={createCampaign.isPending}
-              >
-                انصراف
-              </Button>
-              <Button
-                className="gap-2"
-                onClick={handleSubmit}
-                disabled={!canSubmit}
-                data-testid="submit-campaign-button"
-              >
-                {createCampaign.isPending ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Send size={16} />
-                )}
-                ثبت برای تأیید ({selectedIds.size.toLocaleString('fa-IR')})
-              </Button>
-            </>
-          )}
-        </div>
+        {tab === 'bulk' && (
+          <div className="px-4 pt-3 pb-4 border-t flex items-center justify-between gap-2">
+            {view === 'list' ? (
+              <>
+                <span className="text-xs text-gray-500">
+                  {(campaigns?.length ?? 0).toLocaleString('fa-IR')} کمپین ثبت
+                  شده
+                </span>
+                <Button
+                  className="gap-2"
+                  onClick={() => setView('compose')}
+                  data-testid="new-campaign-button"
+                >
+                  <Plus size={16} />
+                  کمپین جدید
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => setView('list')}
+                  disabled={createCampaign.isPending}
+                >
+                  انصراف
+                </Button>
+                <Button
+                  className="gap-2"
+                  onClick={handleSubmit}
+                  disabled={!canSubmit}
+                  data-testid="submit-campaign-button"
+                >
+                  {createCampaign.isPending ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Send size={16} />
+                  )}
+                  ثبت برای تأیید ({selectedIds.size.toLocaleString('fa-IR')})
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </DrawerContent>
     </Drawer>
+  );
+}
+
+/* ─────────────────────────  تب  ───────────────────────── */
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  label,
+  disabled,
+  testId,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  label: string;
+  disabled?: boolean;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testId}
+      className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all disabled:opacity-40 ${
+        active
+          ? 'bg-white text-primary-700 shadow-sm ring-1 ring-black/5'
+          : 'text-gray-500 hover:text-gray-700'
+      }`}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
 

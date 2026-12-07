@@ -69,6 +69,14 @@ export const endpoints = {
     customer: (id: string) => `/club/customers/${id}`,
     campaigns: '/club/campaigns',
     campaign: (id: string) => `/club/campaigns/${id}`,
+    automaticSms: {
+      settings: '/club/automatic-sms/settings',
+      insights: '/club/automatic-sms/insights',
+      previewBirthday: '/club/automatic-sms/preview/birthday',
+      previewWinback: '/club/automatic-sms/preview/winback',
+      winback: '/club/automatic-sms/winback',
+      logs: '/club/automatic-sms/logs',
+    },
   },
 
   adminSmsCampaigns: {

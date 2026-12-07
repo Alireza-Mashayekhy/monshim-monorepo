@@ -6,6 +6,24 @@ let options = {};
 let events = [];
 /** کمپین‌های ارسال گروهی پیامک — state بین درخواست‌ها. */
 let campaigns = [];
+/**
+ * تنظیمات پیامک خودکار (تولد/ترمیم). مثل بک‌اند واقعی با پیش‌فرض‌های
+ * معنی‌دار شروع می‌شود تا UI بدون «ردیف ذخیره‌شده» هم قابل تست باشد.
+ */
+const defaultAutomaticSmsSettings = () => ({
+  birthdayEnabled: false,
+  birthdayMessage: '{{customerName}} عزیز، تولدت مبارک!',
+  birthdayPlaceholders: ['customerName', 'salonName'],
+  winbackEnabled: false,
+  winbackMessage: '{{customerName}} عزیز، دلمان تنگ شده',
+  winbackDayOfMonth: 1,
+  winbackMinDays: 60,
+  dailyCap: 100,
+  sendHour: 9,
+  lastBirthdayRunOn: null,
+  lastWinbackRunOn: null,
+});
+let automaticSmsSettings = defaultAutomaticSmsSettings();
 
 const user = () => ({
   id: 42,
@@ -106,6 +124,7 @@ http
       options = {};
       events = [];
       campaigns = [];
+      automaticSmsSettings = defaultAutomaticSmsSettings();
       return send(res, 200, {});
     }
     if (path === '/__test/config') {
@@ -465,6 +484,103 @@ http
     }
     if (path === '/api/club/campaigns' && req.method === 'GET') {
       return send(res, 200, campaigns);
+    }
+
+    // ── پیامک خودکار باشگاه: تولد و ترمیم ──
+    if (path === '/api/club/automatic-sms/settings') {
+      if (req.method === 'GET') {
+        return send(res, 200, automaticSmsSettings);
+      }
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      automaticSmsSettings = { ...automaticSmsSettings, ...body };
+      return send(res, 201, automaticSmsSettings);
+    }
+
+    if (path === '/api/club/automatic-sms/insights' && req.method === 'GET') {
+      return send(res, 200, {
+        totalCustomers: clubCustomers.length,
+        customersWithBirthDate: 3,
+        customersWithoutBirthDate: clubCustomers.length - 3,
+        birthdaysToday: 1,
+        winbackEligible: 2,
+        smsRemaining: 490,
+        todayIso: '2026-12-07',
+        sendHour: 9,
+        sendTimeReached: true,
+      });
+    }
+
+    if (
+      path === '/api/club/automatic-sms/preview/birthday' &&
+      req.method === 'GET'
+    ) {
+      return send(res, 200, {
+        kind: 'birthday',
+        totalCustomers: clubCustomers.length,
+        eligibleCount: 1,
+        excludedCount: clubCustomers.length - 1,
+        segmentsPerMessage: 1,
+        smsCost: 1,
+        smsRemaining: 490,
+        recipients: [
+          {
+            customerId: clubCustomers[0].id,
+            fullName: clubCustomers[0].fullName,
+            phone: clubCustomers[0].phone,
+            message: 'علی رضایی عزیز، تولدت مبارک!',
+            lastVisitIso: null,
+            exclusionReason: null,
+          },
+          ...clubCustomers.slice(1).map(customer => ({
+            customerId: customer.id,
+            fullName: customer.fullName,
+            phone: customer.phone,
+            message: '',
+            lastVisitIso: null,
+            exclusionReason: 'تاریخ تولد ثبت نشده',
+          })),
+        ],
+      });
+    }
+
+    if (
+      path === '/api/club/automatic-sms/preview/winback' &&
+      req.method === 'POST'
+    ) {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 200, {
+        kind: 'winback',
+        totalCustomers: clubCustomers.length,
+        eligibleCount: (body.customerIds ?? []).length,
+        excludedCount: 0,
+        segmentsPerMessage: 1,
+        smsCost: (body.customerIds ?? []).length,
+        smsRemaining: 490,
+        recipients: (body.customerIds ?? []).map(id => {
+          const customer = clubCustomers.find(item => item.id === id);
+          return {
+            customerId: id,
+            fullName: customer?.fullName ?? 'مشتری',
+            phone: customer?.phone ?? '09120000000',
+            message: `${customer?.fullName ?? 'مشتری'} عزیز، دلمان تنگ شده`,
+            lastVisitIso: '2026-09-01',
+            exclusionReason: null,
+          };
+        }),
+      });
+    }
+
+    if (path === '/api/club/automatic-sms/winback' && req.method === 'POST') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 201, {
+        id: 'winback-1',
+        recipientCount: (body.customerIds ?? []).length,
+        skippedCount: 0,
+        scheduledOn: body.scheduledOn ?? '',
+      });
     }
 
     const withAdminFields = campaign => ({
