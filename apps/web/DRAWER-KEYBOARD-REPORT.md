@@ -3,6 +3,7 @@
 > پروژه: Monshim (monorepo) — اپ وب `apps/web`
 > شاخه: `arena/e562ed24-monshim-monorepo`
 > تاریخ: ۱۴۰۴/۰۹/۱۶
+> آخرین به‌روزرسانی: افزودن ماتریس دستگاه (۱۹ تست E2E)
 
 ---
 
@@ -193,7 +194,7 @@ DrawerContent   fixed, bottom: var(--kb), max-height: overlay-fit (--vvh)
   `repositionInputs=false`، بدون پدینگ کیبورد، قاعدهٔ ضد auto-zoom.
 - مجموع `pnpm test`: **۱۹۰ تست، همه سبز**.
 
-### تست E2E — `tests/session/drawer-keyboard.e2e.ts` (۱۶ تست)
+### تست E2E — `tests/session/drawer-keyboard.e2e.ts` (۱۹ تست)
 
 | #   | سناریو                                            |
 | --- | ------------------------------------------------- |
@@ -214,22 +215,35 @@ DrawerContent   fixed, bottom: var(--kb), max-height: overlay-fit (--vvh)
 | ۱۵  | landscape/resize                                  |
 | ۱۶  | یادداشت‌های Drawer ها (`DrawerNote`/`DrawerBody`) |
 
+### یافتهٔ جانبی ماتریس دستگاه
+
+هنگام افزودن تست‌های ماتریس، یک خطای **در خود تست** پیدا شد (نه در اپ):
+`closeKeyboard()` با ثابت سراسری ۸۴۴ برمی‌گشت، پس روی دستگاه ۹۳۲/۱۰۲۴ یک
+«کیبورد جعلی» ۸۸/۱۸۰px می‌ساخت. اصلاح شد و حالا هر دستگاه با ارتفاع خودش
+برمی‌گردد. درس مهم: ادعای «تست‌شده» بدون تست واقعی، حتی می‌تواند یک باگ
+پنهان را بپوشاند.
+
 ### تست E2E — بقیه مجموعه
 
 `mobile-viewport` (۵)، `birth-date-picker`، `club-sms-campaign`،
-`barber-reviews` — همه سبز. کل مجموعه: **۸۱ پاس، ۱ خطای از پیش موجود**.
+`barber-reviews` — همه سبز. `drawer-keyboard` + `mobile-viewport` +
+`birth-date-picker` = **۲۷ پاس، ۰ خطا**. کل مجموعه: **۸۱ پاس، ۱ خطای از پیش
+موجود** (پیش از افزودن ۳ تست ماتریس).
 
 ---
 
 ## ۶) دستگاه‌ها/مرورگرهایی که واقعاً تست شدند
 
-| محیط                                                     | وضعیت                 |
-| -------------------------------------------------------- | --------------------- |
-| Chromium 158 headless، viewport 390×844 (مبیل متوسط)     | ✅ تست شد             |
-| Chromium headless، viewport 360×640 / 430×932 / 768×1024 | ✅ تست شد             |
-| شبیه‌سازی `resizes-content` اندروید                      | ✅ تست شد (شبیه‌سازی) |
-| شبیه‌سازی `resizes-visual` + پن iOS                      | ✅ تست شد (شبیه‌سازی) |
-| شبیه‌سازی pinch-zoom و auto-zoom                         | ✅ تست شد (شبیه‌سازی) |
+| محیط                                        | وضعیت                 |
+| ------------------------------------------- | --------------------- |
+| Chromium 158 headless، ۳۹۰×۸۴۴ (گوشی متوسط) | ✅ کل ۱۹ تست          |
+| Chromium headless، ۳۶۰×۶۴۰ (گوشی کوچک)      | ✅ تست ۱۷ (ماتریس)    |
+| Chromium headless، ۴۳۰×۹۳۲ (iPhone Pro Max) | ✅ تست ۱۸ (ماتریس)    |
+| Chromium headless، ۷۶۸×۱۰۲۴ (iPad)          | ✅ تست ۱۹ (ماتریس)    |
+| Chromium headless، ۸۴۴×۳۹۰ (landscape)      | ✅ تست ۱۵             |
+| شبیه‌سازی `resizes-content` اندروید         | ✅ تست شد (شبیه‌سازی) |
+| شبیه‌سازی `resizes-visual` + پن iOS         | ✅ تست شد (شبیه‌سازی) |
+| شبیه‌سازی pinch-zoom و auto-zoom            | ✅ تست شد (شبیه‌سازی) |
 
 ### ⚠️ محدودیت صریح: **گوشی/مرورگر واقعی تست نشد**
 

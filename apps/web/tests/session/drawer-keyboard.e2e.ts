@@ -803,3 +803,68 @@ test.describe('Sheet و Dialog هم همین لایهٔ مشترک را دارن
     await expect(drawer).toBeHidden();
   });
 });
+
+/**
+ * ماتریس دستگاه: همان قرارداد باید روی گوشی کوچک، گوشی بزرگ و تبلت هم
+ * برقرار باشد. عرض‌ها تقریباً معادل ۳۶۰×۶۴۰ (اندروید کوچک)، ۴۳۰×۹۳۲
+ * (iPhone Pro Max) و ۷۶۸×۱۰۲۴ (iPad) انتخاب شده‌اند.
+ *
+ * نکته: اینجا فقط «هندسهٔ شیت» بررسی می‌شود، نه رفتار بومی WebKit؛ پس این
+ * تست جای تست دستی روی دستگاه واقعی را نمی‌گیرد.
+ */
+for (const device of [
+  { name: 'گوشی کوچک', width: 360, height: 640 },
+  { name: 'گوشی بزرگ', width: 430, height: 932 },
+  { name: 'تبلت', width: 768, height: 1024 },
+]) {
+  test.describe(`ماتریس دستگاه — ${device.name}`, () => {
+    test('کیبورد شیت را روی لبهٔ پایین دید می‌نشاند و فیلد قابل‌دسترس است', async ({
+      page,
+      context,
+    }) => {
+      await page.setViewportSize({ width: device.width, height: device.height });
+      await signIn(context);
+      await page.goto('/dashboard/appointments');
+      await page.getByRole('button', { name: 'ثبت نوبت دستی' }).click();
+      const drawer = page.locator('[data-slot="drawer-content"]');
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: 'مشتری جدید' }).click();
+      await settleTransition(page);
+
+      // بدون کیبورد: شیت کامل پایین، بدون آفست.
+      const closed = await drawerGeometry(page);
+      expect(closed.kb).toBe(0);
+      expect(Math.abs(closed.bottom - device.height)).toBeLessThanOrEqual(TOL);
+
+      // کیبورد ≈ ۳۸٪ ارتفاع صفحه (نسبت واقعی کیبوردهای موبایل).
+      const kbHeight = Math.round(device.height * 0.38);
+      await installViewportSim(page, device.height);
+      await page.locator('#fullName').focus();
+      await setViewport(page, { height: device.height - kbHeight });
+      await settleTransition(page);
+
+      const open = await drawerGeometry(page);
+      expect(open.kb).toBe(kbHeight);
+      expect(open.bottom).toBeLessThanOrEqual(
+        device.height - kbHeight + TOL,
+      );
+      // شیت هرگز بلندتر از فضای دید باقی‌مانده نیست.
+      expect(open.height).toBeLessThanOrEqual(device.height - kbHeight + TOL);
+      // فیلد فوکوس‌شده داخل ناحیهٔ دید است.
+      await expectFieldVisible(page, '#fullName');
+      // و هیچ پدینگ/فضای خالیِ رزروشده‌ای نیست.
+      expect(open.paddingBottom).toBe(0);
+
+      // بستن کیبورد → بازگشت کامل به ارتفاع اولیه.
+      // ⚠️ اینجا عمداً `closeKeyboard()` سراسری استفاده نمی‌شود: آن تابع با
+      // ثابتِ `VIEWPORT.height` (۸۴۴) برمی‌گردد، اما این تست ارتفاع دستگاه
+      // خودش را دارد؛ استفاده از آن یک «کیبورد جعلی» ۸۸/۱۸۰px می‌ساخت.
+      await setViewport(page, { height: device.height, top: 0 });
+      await settleTransition(page);
+      const restored = await drawerGeometry(page);
+      expect(restored.kb).toBe(0);
+      expect(Math.abs(restored.bottom - device.height)).toBeLessThanOrEqual(TOL);
+      expect(Math.abs(restored.height - closed.height)).toBeLessThanOrEqual(TOL);
+    });
+  });
+}
