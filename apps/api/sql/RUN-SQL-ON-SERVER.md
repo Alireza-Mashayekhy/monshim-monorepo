@@ -6,18 +6,51 @@
 
 ## ۰. اول: کدام فایل‌ها را باید اجرا کنی؟
 
-**فقط این‌ها اجباری‌اند** (بقیه قبلاً یک‌بار اجرا شده‌اند یا گارد بوت خودش می‌سازد):
+### ترتیب اجرا (مهم — FKها وابستگی دارند)
 
-| فایل | چه می‌کند | اجرای دوباره؟ |
-|---|---|---|
-| `sql/club-sms-campaigns.sql` | جدول `club_sms_campaigns` — **رفع ۵۰۳ کمپین‌ها** | ✅ امن (`IF NOT EXISTS`) |
-| `sql/club-automatic-sms.sql` | جدول‌های پیامک تولد/ترمیم | ✅ امن (`IF NOT EXISTS`) |
-| `sql/public-page-discount-plan-scope.sql` | ستون `applicable_plan_ids` | ❌ یک‌بار — بار دوم `Duplicate column` |
-| `sql/club-customers-full-name.sql` | مهاجرت `firstName/lastName` → `fullName` | ❌ **هرگز دو بار** — `DROP COLUMN` دارد |
+```bash
+# ۱) پایهٔ باشگاه: groups و customers  (FK به barber_profile و users)
+# ۲) کمپین‌ها                          (FK به barber_profile)
+# ۳) پیامک خودکار                      (FK به barber_profile و club_customers)
+```
+
+| #   | فایل                                  | چه می‌سازد                               | اجرای دوباره؟                           |
+| --- | ------------------------------------- | ---------------------------------------- | --------------------------------------- |
+| ۱   | `club-customers.sql`                  | `customer_groups` + `club_customers`     | ✅ امن                                  |
+| ۲   | `club-sms-campaigns.sql`              | `club_sms_campaigns` — **رفع ۵۰۳**       | ✅ امن                                  |
+| ۳   | `club-automatic-sms.sql`              | `club_automatic_sms_settings` + `_logs`  | ✅ امن                                  |
+| ۴   | `public-page-discount-plan-scope.sql` | ستون `applicable_plan_ids`               | ✅ امن (check می‌کند)                   |
+| —   | `club-customers-full-name.sql`        | مهاجرت `firstName/lastName` → `fullName` | ❌ **هرگز دو بار** — `DROP COLUMN` دارد |
+
+> ⚠️ `club-customers-full-name.sql` **فقط** برای جدول‌هایی است که با نسخهٔ
+> قدیمی (دو ستون `firstName`/`lastName`) ساخته شده‌اند. اگر `club_customers` را
+> با `club-customers.sql` (فایل بالا) ساختی، هرگز آن را اجرا نکن.
+
+### 🐞 دو باگی که روی سرور واقعی پیدا شد
+
+**۱. `ERROR 1824: Failed to open the referenced table 'barber_profiles'`**
+
+نام جدول والد در سه فایل `barber_profiles` (جمع) بود، در حالی که جدول واقعی
+`barber_profile` (مفرد) است. چون MySQL کل `CREATE TABLE` را رد می‌کند،
+جدول کمپین‌ها **هرگز** ساخته نمی‌شد. ✅ رفع شد.
+
+**۲. `ERROR 1824: ... 'club_customers'`**
+
+`club_automatic_sms_logs` یک FK به `club_customers` داشت، اما هیچ فایل `sql/`ی
+آن جدول را نمی‌ساخت. ✅ حالا `club-customers.sql` هست و فایل پیامک خودکار
+FK را **جدا از CREATE** و فقط وقتی جدول والد وجود دارد اضافه می‌کند.
+
+**۳. `ERROR 1054: Unknown column 'applicable_to'`**
+
+دیتابیس شما از نسخهٔ قدیمی‌تر restore شده و `applicable_to` را ندارد، در
+حالی که `public-page-discounts.sql` (نسخهٔ فعلی repo) آن را از قبل دارد.
+یعنی آن جدول در دیتابیس شما با repo هم‌خوان نیست. ✅ اسکریپت حالا اول
+وجود جدول/ستون را چک می‌کند و به‌جای شکستن، پیام روشن می‌دهد.
 
 **نکته:** اگر `ENABLE_SCHEMA_MUTATIONS` (پیش‌فرض `true`) روشن باشد، گاردهای بوت
 (`SmsCampaignSchemaService` و `ClubAutomaticSmsSchemaService`) هر سه جدول باشگاه را
 خودکار می‌سازند و اجرای دستی **لازم نیست**. اجرای دستی برای وقتی است که:
+
 - می‌خواهی قبل از deploy مطمئن شوی، یا
 - کاربر دیتابیس مجوز `CREATE` ندارد و گارد شکست می‌خورد.
 
@@ -85,10 +118,10 @@ print('NODE_ENV =', e.get('NODE_ENV'))
 
 دو حالت ممکن است:
 
-| `cwd` | فایل `.env` | ریشهٔ پروژه |
-|---|---|---|
+| `cwd`                | فایل `.env`               | ریشهٔ پروژه |
+| -------------------- | ------------------------- | ----------- |
 | `<project>/apps/api` | `<project>/apps/api/.env` | `<project>` |
-| `<project>` (ریشه) | `<project>/.env` ⚠️ | `<project>` |
+| `<project>` (ریشه)   | `<project>/.env` ⚠️       | `<project>` |
 
 > ⚠️ اگر `cwd` ریشهٔ پروژه بود و `.env` آنجاست، **قبل از هر چیز** بخوانید بند
 > ۲-۱-۲ در `DEPLOY-CHECKLIST.md` — این حالت می‌تواند باعث شود `NODE_ENV`
@@ -110,6 +143,7 @@ cd /path/to/monshim
 ```
 
 اسکریپت خودش:
+
 1. `cwd` پروسه را از `pm2 jlist` می‌خواند و `.env` همان‌جا را پیدا می‌کند
 2. `DATABASE_*` را از `.env` می‌خواند (بدون `source`، پس مقادیر دارای `#`/`@`/`"` نمی‌شکنند)
 3. اگر `DATABASE_HOST` نام سرویس Docker بود (`mysql`) و resolve نشد، روی `127.0.0.1` می‌رود
@@ -224,15 +258,15 @@ curl -i -H "Authorization: Bearer <توکن آرایشگر>" \
 
 ## ۵. اگر خطا گرفتی
 
-| خطا | معنی | کار |
-|---|---|---|
-| `ERROR 1045 Access denied` | پسورد/کاربر غلط | `DATABASE_USERNAME`/`PASSWORD` را از `.env` چک کن |
-| `ERROR 1049 Unknown database` | نام دیتابیس غلط | `DATABASE_NAME` را چک کن |
-| `ERROR 1146 Table doesn't exist` | جدول مادر نیست | `club_customers`/`customer_groups` را هم بساز |
-| `ERROR 1215 Cannot add foreign key` | `barber_profiles` نبود | اول جدول پروفایل باید باشد؛ یا FK را از فایل حذف کن |
-| `ERROR 1064 Syntax error` | نسخهٔ MySQL قدیمی | `SELECT VERSION();` — فایل‌ها برای 8.0 نوشته شده‌اند |
-| `Duplicate column name` | فایل یک‌بار اجرا شده | اشکالی ندارد، رد شو (فقط برای فایل‌های `ALTER`) |
-| خروجی خالی | موفق | ✅ |
+| خطا                                 | معنی                   | کار                                                  |
+| ----------------------------------- | ---------------------- | ---------------------------------------------------- |
+| `ERROR 1045 Access denied`          | پسورد/کاربر غلط        | `DATABASE_USERNAME`/`PASSWORD` را از `.env` چک کن    |
+| `ERROR 1049 Unknown database`       | نام دیتابیس غلط        | `DATABASE_NAME` را چک کن                             |
+| `ERROR 1146 Table doesn't exist`    | جدول مادر نیست         | `club_customers`/`customer_groups` را هم بساز        |
+| `ERROR 1215 Cannot add foreign key` | `barber_profiles` نبود | اول جدول پروفایل باید باشد؛ یا FK را از فایل حذف کن  |
+| `ERROR 1064 Syntax error`           | نسخهٔ MySQL قدیمی      | `SELECT VERSION();` — فایل‌ها برای 8.0 نوشته شده‌اند |
+| `Duplicate column name`             | فایل یک‌بار اجرا شده   | اشکالی ندارد، رد شو (فقط برای فایل‌های `ALTER`)      |
+| خروجی خالی                          | موفق                   | ✅                                                   |
 
 > ⚠️ **هرگز** `club-customers-full-name.sql` را دو بار اجرا نکن — `DROP COLUMN` دارد و
 > بار دوم با خطا می‌ایستد.

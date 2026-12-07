@@ -53,5 +53,5 @@ CREATE TABLE IF NOT EXISTS club_sms_campaigns (
   -- صف بررسی ادمین: فیلتر بر اساس وضعیت + جدیدترین‌ها
   KEY IDX_club_sms_campaigns_status_created (status, created_at),
   CONSTRAINT FK_club_sms_campaigns_barber FOREIGN KEY (barber_id)
-    REFERENCES barber_profiles (id) ON DELETE CASCADE
+    REFERENCES barber_profile (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

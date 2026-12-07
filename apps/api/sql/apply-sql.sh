@@ -180,34 +180,59 @@ schema_report() {
 step "وضعیت کنونی جدول‌های باشگاه"
 schema_report
 
+# --------------------------------------------------------------------------
+# شناساگر «انحراف اسکیما» (schema drift)
+#
+# باگ واقعی: دیتابیس production از نسخهٔ قدیمی‌تر restore شده بود و
+# `public_page_discounts.applicable_to` را نداشت، در حالی که repo آن را
+# از قبل دارد. مهاجرت با «ERROR 1054: Unknown column» شکست.
+#
+# این بخش ستون‌های کلیدی‌ای که کد به آن‌ها تکیه می‌کند را چک می‌کند و
+# کمبود را *قبل* از اجرای مهاجرت نشان می‌دهد.
+# --------------------------------------------------------------------------
+step "شناساگر انحراف اسکیما (ستون‌های کلیدی)"
+mysql "${MYSQL_ARGS[@]}" -t -e "
+  SELECT c.tbl AS 'جدول', c.col AS 'ستون', IF(x.COLUMN_NAME IS NULL,'MISSING','OK') AS 'وضعیت'
+  FROM (SELECT 'public_page_discounts' AS tbl, 'applicable_to' AS col
+        UNION ALL SELECT 'public_page_discounts', 'starts_at'
+        UNION ALL SELECT 'public_page_discounts', 'applicable_plan_ids'
+        UNION ALL SELECT 'barber_profile', 'is_publicly_visible'
+        UNION ALL SELECT 'barber_profile', 'pending_changes') AS c
+  LEFT JOIN INFORMATION_SCHEMA.COLUMNS x
+    ON x.TABLE_SCHEMA = DATABASE()
+   AND x.TABLE_NAME = c.tbl AND x.COLUMN_NAME = c.col;" 2>/dev/null \
+  || printf '   (گزارش انحراف خوانده نشد — نمایشی است، اجرا را متوقف نمی‌کند.)\n' >&2
+
 if [[ "$CHECK_ONLY" -eq 1 ]]; then
   exit 0
 fi
 
 # ------------------------------------------------------------ اجرای فایل
-[[ -z "$SQL_FILE" ]] && die "نام فایل SQL را بده. مثال:
-     $0 club-sms-campaigns.sql"
-
-# جست‌وجو: مسیر مستقیم، کنار همین اسکریپت، یا از ریشهٔ پروژه
-if [[ -f "$SQL_FILE" ]]; then
-  SQL_PATH="$SQL_FILE"
-elif [[ -f "$(dirname "$0")/$SQL_FILE" ]]; then
-  SQL_PATH="$(dirname "$0")/$SQL_FILE"
-elif [[ -n "${PROJECT_ROOT:-}" && -f "$PROJECT_ROOT/apps/api/sql/$SQL_FILE" ]]; then
-  SQL_PATH="$PROJECT_ROOT/apps/api/sql/$SQL_FILE"
+# بدون آرگومان، مجموعهٔ کامل و به‌ترتیب اجرا می‌شود (FKها وابسته‌اند).
+if [[ -z "$SQL_FILE" ]]; then
+  step ""all" — اجرای مجموعهٔ باشگاه به ترتیب وابستگی"
+  SQL_FILES=(
+    "club-customers.sql"          # customer_groups + club_customers
+    "club-sms-campaigns.sql"      # club_sms_campaigns  (رفع ۵۰۳)
+    "club-automatic-sms.sql"      # settings + logs
+    "public-page-discount-plan-scope.sql"
+  )
 else
-  die "فایل «$SQL_FILE» پیدا نشد. مسیر کامل بده یا در apps/api/sql اجرا کن."
+  SQL_FILES=("$SQL_FILE")
 fi
-ok "فایل SQL: $SQL_PATH"
+
+ok "فایل‌های SQL: ${SQL_FILES[*]}"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  step "dry-run — دستوری که اجرا می‌شد"
-  printf '   mysql -h %s -P %s -u %s … "%s" < %s\n' "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_NAME" "$SQL_PATH"
+  step "dry-run — دستورهایی که اجرا می‌شد"
+  for f in "${SQL_FILES[@]}"; do
+    printf '   mysql -h %s -P %s -u %s … "%s" < %s\n' "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_NAME" "$f"
+  done
   printf '\n   (اجرا نشد. بدون --dry-run دوباره بزن.)\n'
   exit 0
 fi
 
-step "بکاپ قبل از تغییر (اختیاری اما توصیه‌شده)"
+step "بکاپ قبل از تغییر"
 BACKUP="/var/backups/monshim-$(date +%F-%H%M%S).sql.gz"
 if mkdir -p "$(dirname "$BACKUP")" 2>/dev/null && command -v mysqldump >/dev/null 2>&1; then
   if mysqldump -h "$DB_HOST" -P "$DB_PORT" --protocol=TCP -u "$DB_USER" \
@@ -219,15 +244,35 @@ if mkdir -p "$(dirname "$BACKUP")" 2>/dev/null && command -v mysqldump >/dev/nul
     rm -f "$BACKUP"
   fi
 else
-  printf '⚠️  پوشهٔ /var/backups در دسترس نیست یا mysqldump نصب نیست — بکاپ گرفته نشد.\n' >&2
+  printf '⚠️  /var/backups در دسترس نیست یا mysqldump نصب نیست — بکاپ گرفته نشد.\n' >&2
 fi
 
-step "اجرای $SQL_PATH"
-# خروجی خالی یعنی موفق؛ هر خطا با exit code غیرصفر برمی‌گردد.
-if mysql "${MYSQL_ARGS[@]}" < "$SQL_PATH"; then
-  ok "اجرا شد (بدون خطا)."
-else
-  die "اجرا ناموفق بود. پیام mysql در بالا آمده است."
+FAILED=0
+for f in "${SQL_FILES[@]}"; do
+  step "اجرای $f"
+  if [[ -f "$f" ]]; then
+    SQL_PATH="$f"
+  elif [[ -f "$(dirname "$0")/$f" ]]; then
+    SQL_PATH="$(dirname "$0")/$f"
+  elif [[ -n "${PROJECT_ROOT:-}" && -f "$PROJECT_ROOT/apps/api/sql/$f" ]]; then
+    SQL_PATH="$PROJECT_ROOT/apps/api/sql/$f"
+  else
+    printf '❌ فایل «%s» پیدا نشد — رد شد.\n' "$f" >&2
+    FAILED=$((FAILED + 1))
+    continue
+  fi
+
+  if mysql "${MYSQL_ARGS[@]}" < "$SQL_PATH"; then
+    ok "$f اجرا شد."
+  else
+    printf '❌ %s شکست خورد — ادامه می‌دهم تا بقیه هم امتحان شوند.\n' "$f" >&2
+    FAILED=$((FAILED + 1))
+  fi
+done
+
+if [[ "$FAILED" -gt 0 ]]; then
+  printf '\n⚠️  %d فایل با خطا مواجه شد. پیام‌های mysql در بالا هستند.\n' "$FAILED" >&2
+  printf '   جدول خطاهای رایج: بخش ۵ همین راهنما.\n' >&2
 fi
 
 step "وضعیت بعد از اجرا"

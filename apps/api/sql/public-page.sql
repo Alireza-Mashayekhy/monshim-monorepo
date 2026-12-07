@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS barber_public_page_purchases (
   CONSTRAINT fk_barber_public_page_purchase_user
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_barber_public_page_purchase_profile
-    FOREIGN KEY (barber_profile_id) REFERENCES barber_profiles (id) ON DELETE CASCADE
+    FOREIGN KEY (barber_profile_id) REFERENCES barber_profile (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ۳. اسلاگ یکتای آدرس صفحهٔ عمومی آرایشگاه (/provider/[slug])

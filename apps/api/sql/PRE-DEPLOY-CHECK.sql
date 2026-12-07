@@ -252,4 +252,41 @@ UNION ALL
 SELECT 'club_automatic_sms_settings (table — پیامک خودکار باشگاه)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings';
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings'
+
+-- ----------------------------------------------------------------------------
+-- جدولی که FOREIGN KEYها به آن ارجاع می‌دهند باید با همان نامی که در
+-- فایل‌های sql/ نوشته شده وجود داشته باشد.
+--
+-- 🐞 باگ واقعی: فایل‌های sql/ دو نام مختلف برای یک جدول داشتند
+-- (`barber_profiles` در برابر `barber_profile`). اجرای DDL با نام غلط
+-- به ERROR 1824 می‌خورد و ساخت جدول کمپین‌ها شکست می‌خورد.
+-- بررسی زیر همین را قبل از deploy می‌گیرد.
+-- ----------------------------------------------------------------------------
+UNION ALL
+SELECT 'barber_profile (جدول والد FOREIGN KEYها — نام مفرد، نه barber_profiles)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profile'
+
+UNION ALL
+SELECT 'barber_profile.id باید CHAR(36) باشد (FOREIGN KEY ستون‌های CHAR(36))',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profile'
+  AND COLUMN_NAME = 'id' AND COLUMN_TYPE LIKE 'char(36)%'
+
+-- اگر اسم جدول plural هم ساخته شده باشد، سازگاری دو تکه می‌شود و
+-- مهاجرت آینده می‌تواند روی جدول اشتباه بنشیند.
+UNION ALL
+SELECT 'barber_profiles نباید وجود داشته باشد (نام تکراری/قدیمی)',
+       IF(COUNT(*) = 0, 'OK', 'MISMATCH')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profiles'
+
+UNION ALL
+SELECT 'public_page_discounts.applicable_to (پیش‌نیاز محدودکردن کد به پلن)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'applicable_to';
