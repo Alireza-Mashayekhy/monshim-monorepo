@@ -17,6 +17,7 @@ import { ClubAutomaticSmsSettings } from './entities/club-automatic-sms-settings
 import { ClubCustomer } from './entities/club-customer.entity';
 import { CustomerGroup } from './entities/customer-group.entity';
 import { SmsCampaign } from './entities/sms-campaign.entity';
+import { SmsCampaignSchemaService } from './sms-campaign.schema.service';
 import { SmsCampaignService } from './sms-campaign.service';
 import { SmsCampaignsAdminController } from './sms-campaigns.admin.controller';
 
@@ -49,6 +50,9 @@ import { SmsCampaignsAdminController } from './sms-campaigns.admin.controller';
     ClubAutomaticSmsService,
     ClubAutomaticSmsCron,
     ClubAutomaticSmsSchemaService,
+    // جدول «کمپین پیامک گروهی» در هیچ sql/ی ساخته نمی‌شد و در production
+    // (synchronize خاموش) با ۵۰۳ می‌شکست؛ این گارد بوت آن را idempotent می‌سازد.
+    SmsCampaignSchemaService,
   ],
   exports: [ClubService],
 })
