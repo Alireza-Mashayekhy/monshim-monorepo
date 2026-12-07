@@ -383,6 +383,8 @@ http
           fullName: barber.fullName,
           phone: '09120000073',
           salonName: barber.salonName,
+          // استان و شهر جدا — ادمین هر دو ستون را در یک ردیف می‌بیند.
+          provinceName: 'تهران',
           cityName: 'تهران',
           isApproved: options.managementApproved ?? true,
           isActive: accountActive && visible,
