@@ -20,6 +20,22 @@ export class SubscriptionController {
     return this.subscriptionService.findAll();
   }
 
+  /**
+   * پلن‌های قابل «هدف‌گیری» در کد تخفیف — هر دو نوع (پیامکی و صفحهٔ
+   * اختصاصی).
+   *
+   * ⚠️ چرا route جدا و نه تغییر `GET /admin/subscriptions`؟ آن مسیر
+   * لیست صفحهٔ «اشتراک‌ها»ی ادمین است که فقط پلن‌های پیامکی را نشان
+   * می‌دهد؛ اضافه‌کردن پلن‌های صفحهٔ اختصاصی به آن، جدول ویرایش قیمت را
+   * با ردیف‌هایی مخلوط می‌کرد که در آن صفحه معنا ندارند.
+   *
+   * مسیر قبل از `:id` ثبت می‌شود تا با `GET /:id` قاطی نشود.
+   */
+  @Get('discount-plans')
+  findDiscountPlans() {
+    return this.subscriptionService.findDiscountPlans();
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.subscriptionService.findOne(id);

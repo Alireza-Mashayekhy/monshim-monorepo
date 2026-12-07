@@ -1,10 +1,19 @@
 'use client';
 
-import { Loader2, Pencil, Plus, TicketPercent, Trash2, X } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import {
+  Layers,
+  Loader2,
+  Pencil,
+  Plus,
+  TicketPercent,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { DiscountDatePicker } from '@/components/admin/settings/discount-date-picker';
+import { PlanScopePicker } from '@/components/admin/settings/discount-plan-scope-picker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,11 +30,13 @@ import { isoToJalali, jalaliToIso } from '@/lib/date-utils';
 import { toPersianDigits } from '@/lib/utils';
 import {
   DiscountApplicableTo,
+  DiscountTargetPlan,
   PublicPageDiscount,
 } from '@/services/features/public-page/admin-api';
 import {
   useCreatePublicPageDiscount,
   useDeletePublicPageDiscount,
+  useDiscountTargetPlans,
   usePublicPageDiscounts,
   useUpdatePublicPageDiscount,
 } from '@/services/features/public-page/admin-hooks';
@@ -83,6 +94,40 @@ function usageRuleLabel(discount: PublicPageDiscount): string {
   return parts.length > 0 ? parts.join(' · ') : 'نامحدود';
 }
 
+/**
+ * برچسب کوتاه «مخصوص کدام پلن» برای فهرست کدها.
+ *
+ * اگر پلن‌ها هنوز لود نشده باشند، به تعداد بسنده می‌کنیم؛ بهتر از
+ * نمایش «مخصوص پلن ۱» یا شناسهٔ خام UUID است.
+ */
+function planScopeLabel(
+  discount: PublicPageDiscount,
+  plans: DiscountTargetPlan[],
+): string {
+  const ids = discount.applicablePlanIds ?? [];
+  if (ids.length === 0) return '';
+
+  const names = ids
+    .map(id => plans.find(plan => plan.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+
+  if (names.length === 0) {
+    return `مخصوص ${toPersianDigits(ids.length)} پلن`;
+  }
+  if (names.length === 1) return `فقط ${names[0]}`;
+  if (names.length === 2) return `فقط ${names[0]} و ${names[1]}`;
+  return `فقط ${names[0]} و ${toPersianDigits(names.length - 1)} پلن دیگر`;
+}
+
+function planScopeTitle(
+  discount: PublicPageDiscount,
+  plans: DiscountTargetPlan[],
+): string {
+  const ids = discount.applicablePlanIds ?? [];
+  const names = ids.map(id => plans.find(plan => plan.id === id)?.name);
+  return names.filter(Boolean).join('، ');
+}
+
 /** برچسب مصرف؛ مثال‌ها: «مصرف‌شده: ۳ از ۱۰»، «تعداد استفاده: ۵ بار» */
 function usageCountLabel(discount: PublicPageDiscount): string | null {
   if (discount.maxTotalUses != null) {
@@ -125,6 +170,8 @@ export default function PublicPageDiscounts() {
   const [percentOff, setPercentOff] = useState('');
   const [applicableTo, setApplicableTo] =
     useState<DiscountApplicableTo>('PUBLIC_PAGE');
+  /** شناسهٔ پلن‌های مجاز؛ آرایهٔ خالی = همهٔ پلن‌های آن کاربرد. */
+  const [applicablePlanIds, setApplicablePlanIds] = useState<string[]>([]);
   const [limitPreset, setLimitPreset] = useState<LimitPreset>('unlimited');
   const [maxTotalUses, setMaxTotalUses] = useState('');
   const [maxUsesPerUser, setMaxUsesPerUser] = useState('');
@@ -138,6 +185,8 @@ export default function PublicPageDiscounts() {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const { data, isLoading, isError, error, refetch } = usePublicPageDiscounts();
+  const { data: targetPlansData } = useDiscountTargetPlans();
+  const plans = useMemo(() => targetPlansData?.data ?? [], [targetPlansData]);
   const create = useCreatePublicPageDiscount();
   const update = useUpdatePublicPageDiscount();
   const remove = useDeletePublicPageDiscount();
@@ -148,6 +197,7 @@ export default function PublicPageDiscounts() {
     setCode('');
     setPercentOff('');
     setApplicableTo('PUBLIC_PAGE');
+    setApplicablePlanIds([]);
     setLimitPreset('unlimited');
     setMaxTotalUses('');
     setMaxUsesPerUser('');
@@ -161,6 +211,7 @@ export default function PublicPageDiscounts() {
     setCode(discount.code);
     setPercentOff(String(discount.percentOff));
     setApplicableTo(discount.applicableTo ?? 'PUBLIC_PAGE');
+    setApplicablePlanIds(discount.applicablePlanIds ?? []);
     setLimitPreset(limitPresetOf(discount));
     setMaxTotalUses(
       discount.maxTotalUses != null ? String(discount.maxTotalUses) : '',
@@ -238,6 +289,7 @@ export default function PublicPageDiscounts() {
       code: cleanCode,
       percentOff: percent,
       applicableTo,
+      applicablePlanIds,
       maxTotalUses: total,
       maxUsesPerUser: perUser,
       // Date-only values are interpreted by the API as Tehran day boundaries.
@@ -358,6 +410,12 @@ export default function PublicPageDiscounts() {
             ))}
           </SelectContent>
         </Select>
+
+        <PlanScopePicker
+          applicableTo={applicableTo}
+          selectedIds={applicablePlanIds}
+          onChange={setApplicablePlanIds}
+        />
 
         <Select
           value={limitPreset}
@@ -491,6 +549,19 @@ export default function PublicPageDiscounts() {
                 <Badge variant="secondary">
                   {APPLICABLE_LABELS[discount.applicableTo ?? 'PUBLIC_PAGE']}
                 </Badge>
+
+                {/* محدودیت پلن — فقط وقتی کد روی پلن خاصی قفل است */}
+                {discount.applicablePlanIds &&
+                  discount.applicablePlanIds.length > 0 && (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-300 bg-amber-50 text-amber-800"
+                      title={planScopeTitle(discount, plans)}
+                    >
+                      <Layers size={11} className="me-1" />
+                      {planScopeLabel(discount, plans)}
+                    </Badge>
+                  )}
 
                 {/* قانون استفاده + مصرف فعلی */}
                 <Badge

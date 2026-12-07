@@ -130,6 +130,7 @@ describe('schema guard (ساخت idempotent جدول جامانده)', () => {
     const table = runner.createTable.mock.calls[0][0] as Table;
     expect(table.name).toBe('public_page_discounts');
     expect(table.columns.map(column => column.name).sort()).toEqual([
+      'applicable_plan_ids',
       'applicable_to',
       'code',
       'created_at',

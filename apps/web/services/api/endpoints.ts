@@ -97,6 +97,7 @@ export const endpoints = {
 
   subscription: {
     list: '/admin/subscriptions',
+    discountPlans: '/admin/subscriptions/discount-plans',
     detail: (id: string) => `/admin/subscriptions/${id}`,
     update: (id: string) => `/admin/subscriptions/${id}`,
   },

@@ -25,6 +25,43 @@ const defaultAutomaticSmsSettings = () => ({
 });
 let automaticSmsSettings = defaultAutomaticSmsSettings();
 
+/**
+ * پلن‌هایی که یک کد تخفیف می‌تواند به آن‌ها محدود شود — هر دو نوع، چون
+ * کد تخفیف هم اشتراک پیامکی و هم صفحهٔ اختصاصی را پوشش می‌دهد.
+ *
+ * قیمت‌ها عمداً همان قیمت‌های واقعی seed هستند تا «مخصوص پلن ۵۹ تومانی»
+ * در تست خوانا باشد.
+ */
+const discountTargetPlans = [
+  {
+    id: '11111111-aaaa-4aaa-8aaa-111111111111',
+    name: 'پلن آغاز',
+    planKey: 'starter',
+    planType: 'sms',
+    price: 59000,
+    smsCount: 100,
+    durationDays: 30,
+  },
+  {
+    id: '22222222-aaaa-4aaa-8aaa-222222222222',
+    name: 'پلن پایه',
+    planKey: 'basic',
+    planType: 'sms',
+    price: 169000,
+    smsCount: 300,
+    durationDays: 30,
+  },
+  {
+    id: '33333333-aaaa-4aaa-8aaa-333333333333',
+    name: 'پروفایل اختصاصی یک‌ماهه',
+    planKey: 'public_page_monthly',
+    planType: 'public_page',
+    price: 99000,
+    smsCount: 0,
+    durationDays: 30,
+  },
+];
+
 const user = () => ({
   id: 42,
   fullName: 'کاربر آزمایشی',
@@ -429,6 +466,14 @@ http
       { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: null },
       { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: null },
     ];
+
+    // ── پلن‌های قابل هدف‌گیری در کد تخفیف (پنل ادمین) ──
+    if (
+      path === '/api/admin/subscriptions/discount-plans' &&
+      req.method === 'GET'
+    ) {
+      return send(res, 200, discountTargetPlans);
+    }
 
     if (path === '/api/club/customers' && req.method === 'GET') {
       const query = Object.fromEntries(

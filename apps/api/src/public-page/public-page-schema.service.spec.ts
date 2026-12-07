@@ -13,6 +13,7 @@ const DISCOUNT_COLUMNS = [
   'percent_off',
   'is_active',
   'applicable_to',
+  'applicable_plan_ids',
   'max_total_uses',
   'max_uses_per_user',
   'used_count',
@@ -172,6 +173,7 @@ describe('PublicPageSchemaService (گارد اسکیمای کدهای تخفیف
     expect(
       runner.addColumn.mock.calls.map(call => call[1].name).sort(),
     ).toEqual([
+      'applicable_plan_ids',
       'applicable_to',
       'expires_at',
       'max_total_uses',

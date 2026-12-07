@@ -84,6 +84,33 @@ export class SubscriptionService implements OnModuleInit {
     });
   }
 
+  /**
+   * پلن‌هایی که یک کد تخفیف می‌تواند به آن‌ها محدود شود.
+   *
+   * هر دو نوع برمی‌گردد (`sms` و `public_page`) و **فقط پلن‌های فعال**،
+   * چون محدودکردن کد به پلنی که غیرفعال است یعنی کدی که هیچ‌وقت قابل
+   * استفاده نیست. پلن‌های آزمایشی/رایگان هم کنار گذاشته می‌شوند: تخفیف
+   * روی قیمت صفر بی‌معناست.
+   */
+  async findDiscountPlans() {
+    return this.subscriptionPlanRepo.find({
+      where: {
+        isActive: true,
+        price: MoreThan(0),
+      },
+      order: { planType: 'ASC', sortOrder: 'ASC', price: 'ASC' },
+      select: {
+        id: true,
+        name: true,
+        planKey: true,
+        planType: true,
+        price: true,
+        smsCount: true,
+        durationDays: true,
+      },
+    });
+  }
+
   async findActive() {
     return this.subscriptionPlanRepo.find({
       where: [
