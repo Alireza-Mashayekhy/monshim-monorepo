@@ -479,31 +479,39 @@ export default function PublicPagePage() {
               open={isConfirmOpen}
               onOpenChange={setIsConfirmOpen}
               title="ثبت قطعی و یک‌بارهٔ آدرس اختصاصی"
-              confirmLabel="بله، ثبت کن؛ دیگر تغییر نمی‌دهم"
+              confirmLabel="ثبت قطعی آدرس"
               cancelLabel="انصراف"
               isPending={updateSlug.isPending}
               onConfirm={handleConfirmSaveSlug}
               description={
-                <span className="block space-y-2 text-right">
-                  <span className="block">
+                // چیدمان عمداً «بلوک‌بندی‌شده» است، نه یک پاراگراف پیوسته:
+                // ۱) پیش‌نمایش آدرس در کادر جدا (با `break-all` تا اسلاگ
+                //    بلند هم از کادر بیرون نزند)، ۲) هشدار غیرقابل‌بازگشت
+                //    بودن در کادر قرمز، ۳) توضیح پیامدها در متن کوچک‌تر.
+                // متن دکمهٔ تأیید هم کوتاه است («ثبت قطعی آدرس») تا در ستون
+                // باریک دیالوگ نشکند.
+                <span className="block space-y-3 text-right">
+                  <span className="block text-xs leading-6 text-muted-foreground">
                     آدرس اختصاصی صفحهٔ شما به این صورت ساخته می‌شود:
                   </span>
                   <span
                     dir="ltr"
-                    className="block rounded-lg bg-gray-100 px-2 py-1.5 text-center text-xs font-bold text-gray-800"
+                    className="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-center text-xs font-bold break-all text-gray-800"
                   >
                     {`${URL_HOST_PREFIX}${localValidation.valid ? localValidation.slug : ''}`}
                   </span>
-                  <span className="block font-bold text-rose-600">
-                    ⚠️ این کار قابل برگشت نیست و فقط یک بار می‌توانید انجامش
-                    بدهید.
+                  <span className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs leading-6 font-bold text-rose-700">
+                    <TriangleAlert size={14} className="mt-1 shrink-0" />
+                    <span>
+                      این کار قابل برگشت نیست؛ فقط یک بار می‌توانید انجامش بدهید.
+                    </span>
                   </span>
-                  <span className="block">
+                  <span className="block text-xs leading-6 text-muted-foreground">
                     بعد از ثبت، اسلاگ قفل می‌شود و امکان تغییر آن از پنل وجود
-                    ندارد؛ آدرس فعلی صفحهٔ شما در گوگل و لینک‌هایی که به‌اشتراک
-                    گذاشته‌اید به همین عبارت وابسته می‌شود.
+                    ندارد؛ چون آدرس صفحهٔ شما در گوگل و لینک‌هایی که
+                    به‌اشتراک گذاشته‌اید به همین عبارت وابسته می‌شود.
                   </span>
-                  <span className="block">
+                  <span className="block text-xs leading-6 text-muted-foreground">
                     اگر مطمئن نیستید، «انصراف» را بزنید و بعداً ثبت کنید.
                   </span>
                 </span>
