@@ -92,6 +92,9 @@ export interface PublicPageStatus {
   /**
    * اشتراک فعال «پروفایل اختصاصی» (دورهٔ رایگان، مهلت انتقالی یا پلن تمدید
    * پولی). تنها مسیر فعال‌سازی صفحه همین است.
+   *
+   * `endDate` پایان **همین** دوره است؛ برای تاریخ انقضای نمایشی (مجموع
+   * زنجیرهٔ تمدیدها) از `stackedEndDate` استفاده کنید.
    */
   subscription: PublicPageSubscriptionSummary | null;
   /**
@@ -439,20 +442,35 @@ export class PublicPageService implements OnModuleInit {
     ]);
     const slug = profile.slug?.trim() || null;
     const subscription = state.subscription;
+
+    /*
+     * «مجموع اعتبار» باید از زنجیرهٔ تمدیدها محاسبه شود، نه فقط ردیف جاری.
+     *
+     * هر خریدِ پلن روی اشتراک موجود یک ردیف تازه با `startDate = endDate`
+     * دورهٔ قبل می‌سازد (دیتابیس درست جمع می‌زند). اما `getCurrent` فقط ردیفی
+     * را می‌دهد که همین حالا فعال است؛ اگر فقط همان را خلاصه کنیم، کاربری که
+     * یک ماه از اشتراکش مانده و پلن سه‌ماهه خریده «۱ ماه» می‌بیند نه «۴ ماه».
+     * پس ردیف‌های هم‌نوع را می‌خوانیم و زنجیرهٔ پیوسته را جمع می‌زنیم.
+     *
+     * همین یک کوئری هم «آخرین اشتراک» را می‌دهد، پس در حالت غیرفعال هزینهٔ
+     * اضافه‌ای نسبت به قبل ندارد.
+     */
+    const allRows =
+      await this.userSubscriptionService.findPublicPageSubscriptionsForUsers([
+        profile.userId,
+      ]);
     const activeSummary = subscription
-      ? summarizePublicPageSubscriptions([subscription])
+      ? summarizePublicPageSubscriptions(
+          allRows.length > 0 ? allRows : [subscription],
+        )
       : null;
 
     // فقط وقتی اشتراک فعالی نیست دنبال آخرین رکورد می‌گردیم (در حالت عادی
-    // همان یک کوئری اصلی کافی است و داشبورد هزینهٔ اضافه نمی‌دهد). خروجی برای
-    // هر دو حالت همان شکل `PublicPageSubscriptionSummary` است.
+    // همان نتیجهٔ `allRows` بالا کافی است و داشبورد هزینهٔ اضافه نمی‌دهد).
+    // خروجی برای هر دو حالت همان شکل `PublicPageSubscriptionSummary` است.
     let lastSubscription: PublicPageStatus['lastSubscription'] = null;
     if (!activeSummary) {
-      const rows =
-        await this.userSubscriptionService.findPublicPageSubscriptionsForUsers([
-          profile.userId,
-        ]);
-      lastSubscription = summarizePublicPageSubscriptions(rows);
+      lastSubscription = summarizePublicPageSubscriptions(allRows);
     }
 
     return {

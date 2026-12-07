@@ -130,8 +130,23 @@ export default function PublicPagePage() {
   const lastSubscription = status?.lastSubscription ?? null;
   const nowMs = useSubscriptionNow() * SUBSCRIPTION_TICK_MS;
 
+  /**
+   * تاریخ پایانِ نمایشی = **مجموع** همهٔ دوره‌های خریداری‌شده، نه فقط پایان
+   * دورهٔ جاری.
+   *
+   * بک‌اند هر خرید روی اشتراک موجود را به‌صورت ردیف تازه‌ای با
+   * `startDate = endDate` دورهٔ قبل ذخیره می‌کند؛ پس اگر ۱ ماه از اشتراک
+   * مانده باشد و پلن ۳ ماهه خریده شود، `subscription.endDate` پایان همین
+   * دورهٔ یک‌ماهه است و `stackedEndDate` پایان کلِ ۴ ماه. کاربر باید دومی را
+   * ببیند (وگرنه فکر می‌کند پولش هدر رفته و دوباره خرید می‌کند).
+   */
+  const subscriptionEndDate =
+    subscription?.stackedEndDate ?? subscription?.endDate;
+  /** تعداد دوره‌های جمع‌شده — برای توضیح «N دوره پیوسته» وقتی بیش از یکی است */
+  const stackedTerms = subscription?.stackedTerms ?? 1;
+
   const subscriptionRemainingDays = remainingSubscriptionDays(
-    subscription?.endDate,
+    subscriptionEndDate,
     nowMs,
   );
   /**
@@ -530,7 +545,9 @@ export default function PublicPagePage() {
                 پروفایل اختصاصی شما با اشتراک «{subscription.planName}» فعال است
                 و تا{' '}
                 {toPersianDigits(
-                  new Date(subscription.endDate).toLocaleDateString('fa-IR'),
+                  new Date(subscriptionEndDate ?? '').toLocaleDateString(
+                    'fa-IR',
+                  ),
                 )}{' '}
                 ({toPersianDigits(subscriptionRemainingDays)} روز دیگر) اعتبار
                 دارد.
@@ -597,7 +614,7 @@ export default function PublicPagePage() {
                   <dt className="text-muted-foreground">تاریخ پایان</dt>
                   <dd className="font-bold text-gray-900">
                     {toPersianDigits(
-                      new Date(subscription.endDate).toLocaleDateString(
+                      new Date(subscriptionEndDate ?? '').toLocaleDateString(
                         'fa-IR',
                       ),
                     )}
@@ -609,12 +626,20 @@ export default function PublicPagePage() {
                     {toPersianDigits(subscriptionRemainingDays)} روز
                   </dd>
                 </div>
+                {stackedTerms > 1 && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">دوره‌های جمع‌شده</dt>
+                    <dd className="font-bold text-gray-900">
+                      {toPersianDigits(stackedTerms)} دورهٔ پیوسته
+                    </dd>
+                  </div>
+                )}
               </dl>
 
               <p className="mt-3 rounded-2xl border border-primary/20 bg-primary-2/40 p-3 text-xs leading-6 text-muted-foreground">
-                در پایان این دوره، صفحهٔ اختصاصی شما غیرفعال می‌شود. با تمدید
-                اشتراک، مدت اعتبار به زمان باقی‌مانده اضافه می‌شود و چیزی از دست
-                نمی‌رود.
+                {stackedTerms > 1
+                  ? 'تاریخ پایان و اعتبار باقی‌ماندهٔ بالا مجموع همهٔ دوره‌های خریداری‌شده است؛ تمدیدهای شما دقیقاً پشت سرِ دورهٔ قبلی چیده شده‌اند و هیچ روزی از بین نرفته است.'
+                  : 'در پایان این دوره، صفحهٔ اختصاصی شما غیرفعال می‌شود. با تمدید اشتراک، مدت اعتبار به زمان باقی‌مانده اضافه می‌شود و چیزی از دست نمی‌رود.'}
               </p>
             </AppCard>
           )}

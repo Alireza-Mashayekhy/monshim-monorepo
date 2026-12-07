@@ -750,6 +750,75 @@ describe('PublicPageService', () => {
     expect(bookingQb.andWhere).not.toHaveBeenCalled();
   });
 
+  it('تمدید روی اشتراک موجود: وضعیت داشبورد پایانِ مجموعِ زنجیره را می‌دهد نه پایان دورهٔ جاری', async () => {
+    /*
+     * سناریوی گزارش‌شده: ۱ ماه از اشتراک مانده و کاربر پلن ۳ ماهه می‌خرد.
+     * دیتابیس ردیف تمدید را با `startDate = endDate` دورهٔ قبل می‌سازد؛
+     * `getCurrent` فقط ردیف جاری را برمی‌گرداند، پس وضعیت داشبورد باید خودش
+     * ردیف‌های هم‌نوع را بخواند و `stackedEndDate` را تا پایان ۴ ماه ببرد.
+     */
+    const now = new Date();
+    const oneMonthFromNow = new Date(now.getTime() + 30 * 86_400_000);
+    const fourMonthsFromNow = new Date(now.getTime() + 30 * 4 * 86_400_000);
+
+    const currentTerm = {
+      id: 'sub-current',
+      userId: 42,
+      subscriptionPlanId: 'plan-monthly',
+      subscriptionPlan: {
+        planKey: 'public_page_monthly',
+        name: 'پروفایل اختصاصی یک‌ماهه',
+        price: 250_000,
+        planType: 'public_page',
+      },
+      price: 250_000,
+      startDate: new Date(now.getTime() - 30 * 86_400_000),
+      endDate: oneMonthFromNow,
+      status: 'active',
+    };
+    const queuedRenewal = {
+      id: 'sub-renewal',
+      userId: 42,
+      subscriptionPlanId: 'plan-3m',
+      subscriptionPlan: {
+        planKey: 'public_page_quarterly',
+        name: 'پروفایل اختصاصی سه‌ماهه',
+        price: 600_000,
+        planType: 'public_page',
+      },
+      price: 600_000,
+      startDate: oneMonthFromNow,
+      endDate: fourMonthsFromNow,
+      status: 'active',
+    };
+
+    const { service } = createService({
+      profile: {
+        id: 'prof-1',
+        userId: 42,
+        isApproved: true,
+        salonName: 'سالن آریا',
+        slug: 'aria-salon',
+      },
+      subscription: currentTerm,
+      latestSubscriptions: [queuedRenewal, currentTerm],
+    });
+
+    const status = await service.getStatusByUserId(42);
+
+    expect(status.isActive).toBe(true);
+    expect(status.subscription?.id).toBe('sub-current');
+    // پایان همین دوره (یک ماه بعد) دست‌نخورده است…
+    expect(status.subscription?.endDate).toBe(oneMonthFromNow.toISOString());
+    // …اما تاریخ انقضای نمایشی پایان کل اعتبار خریداری‌شده است.
+    expect(status.subscription?.stackedEndDate).toBe(
+      fourMonthsFromNow.toISOString(),
+    );
+    expect(status.subscription?.stackedTerms).toBe(2);
+    // خلاصهٔ «منقضی» نباید هم‌زمان پر شود.
+    expect(status.lastSubscription).toBeNull();
+  });
+
   it('وقتی صفحه فعال است اما هنوز اسلاگ ثبت نشده، آیدی را در publicUrl نشان نمی‌دهد', async () => {
     const { service } = createService({
       profile: {

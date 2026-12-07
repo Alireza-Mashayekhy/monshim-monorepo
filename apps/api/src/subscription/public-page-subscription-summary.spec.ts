@@ -5,6 +5,7 @@ jest.mock('@nestjs/schedule', () => ({
 
 import { UserSubscriptionStatus } from './entities/user-subscription.entity';
 import {
+  resolvePublicPageStackedValidity,
   summarizePublicPageSubscriptions,
   summarizePublicPageSubscriptionsByUser,
 } from './public-page-subscription-summary';
@@ -173,5 +174,189 @@ describe('خلاصهٔ اشتراک پروفایل اختصاصی (منطق مر
     expect(result.get(9)?.id).toBe('u9-active');
     expect(result.get(9)?.display).toBe('active');
     expect(result.size).toBe(2);
+  });
+});
+
+/**
+ * «مجموع اعتبار» — همان سناریویی که کاربر گزارش کرد:
+ * ۱ ماه از اشتراک مانده، پلن ۳ ماهه خریده می‌شود ⇒ تاریخ انقضا باید ۴ ماه
+ * بعد باشد، نه ۱ ماه بعد.
+ *
+ * NOW = 2026-11-20T12:00:00Z ⇐ دورهٔ جاری [۲۰ اکتبر ← ۲۰ دسامبر] یعنی ۱ ماه
+ * مانده، و تمدید سه‌ماهه [۲۰ دسامبر ← ۲۰ مارس] یعنی ۴ ماه از اکنون.
+ */
+describe('مجموع اعتبار زنجیرهٔ تمدید پروفایل اختصاصی', () => {
+  const THREE_MONTH_PLAN = {
+    id: 'plan-3m',
+    planKey: 'public_page_quarterly',
+    name: 'پروفایل اختصاصی سه‌ماهه',
+    price: 600_000,
+    planType: 'public_page',
+  };
+
+  const currentTerm = () =>
+    sub({
+      id: 'current',
+      status: UserSubscriptionStatus.ACTIVE,
+      startDate: new Date('2026-10-20T12:00:00.000Z'),
+      endDate: new Date('2026-12-20T12:00:00.000Z'),
+    });
+
+  const queuedThreeMonths = () =>
+    sub({
+      id: 'renewal',
+      subscriptionPlanId: 'plan-3m',
+      subscriptionPlan: THREE_MONTH_PLAN,
+      price: 600_000,
+      status: UserSubscriptionStatus.ACTIVE,
+      startDate: new Date('2026-12-20T12:00:00.000Z'),
+      endDate: new Date('2027-03-20T12:00:00.000Z'),
+    });
+
+  it('۱ ماه مانده + ۳ ماه خرید ⇒ پایان مجموع ۴ ماه بعد است', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [currentTerm(), queuedThreeMonths()],
+      NOW,
+    );
+
+    expect(summary?.id).toBe('current');
+    expect(summary?.display).toBe('active');
+    expect(summary?.endDate).toBe('2026-12-20T12:00:00.000Z');
+    expect(summary?.stackedEndDate).toBe('2027-03-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(2);
+  });
+
+  it('بدون تمدید صف‌شده: پایان مجموع همان پایان دورهٔ جاری است', () => {
+    const summary = summarizePublicPageSubscriptions([currentTerm()], NOW);
+
+    expect(summary?.stackedEndDate).toBe('2026-12-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(1);
+  });
+
+  it('چند تمدید پشت سر هم همه جمع می‌شوند', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        currentTerm(),
+        queuedThreeMonths(),
+        sub({
+          id: 'third',
+          subscriptionPlanId: 'plan-3m',
+          subscriptionPlan: THREE_MONTH_PLAN,
+          status: UserSubscriptionStatus.ACTIVE,
+          startDate: new Date('2027-03-20T12:00:00.000Z'),
+          endDate: new Date('2027-06-20T12:00:00.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.stackedEndDate).toBe('2027-06-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(3);
+  });
+
+  it('تمدیدِ با فاصلهٔ واقعی (بعد از انقضا) جمع نمی‌شود', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        currentTerm(),
+        sub({
+          id: 'later',
+          status: UserSubscriptionStatus.ACTIVE,
+          startDate: new Date('2027-01-05T12:00:00.000Z'),
+          endDate: new Date('2027-04-05T12:00:00.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.stackedEndDate).toBe('2026-12-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(1);
+  });
+
+  it('ردیف منقضی‌شده در زنجیره شمرده نمی‌شود', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        currentTerm(),
+        sub({
+          id: 'stale',
+          status: UserSubscriptionStatus.EXPIRED,
+          startDate: new Date('2026-12-20T12:00:00.000Z'),
+          endDate: new Date('2027-03-20T12:00:00.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.stackedEndDate).toBe('2026-12-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(1);
+  });
+
+  it('اختلاف یک‌ثانیه‌ای مرز دوره‌ها (برش datetime دیتابیس) زنجیره را قطع نمی‌کند', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        currentTerm(),
+        sub({
+          id: 'renewal-rounded',
+          status: UserSubscriptionStatus.ACTIVE,
+          startDate: new Date('2026-12-20T12:00:01.000Z'),
+          endDate: new Date('2027-03-20T12:00:01.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.stackedEndDate).toBe('2027-03-20T12:00:01.000Z');
+    expect(summary?.stackedTerms).toBe(2);
+  });
+
+  it('اشتراک منقضی‌شده اصلاً تاریخ پایان جمع‌شده ندارد', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        sub({
+          status: UserSubscriptionStatus.EXPIRED,
+          startDate: new Date('2026-08-20T12:00:00.000Z'),
+          endDate: new Date('2026-09-20T12:00:00.000Z'),
+        }),
+        sub({
+          id: 'renewal-of-expired',
+          status: UserSubscriptionStatus.EXPIRED,
+          startDate: new Date('2026-09-20T12:00:00.000Z'),
+          endDate: new Date('2026-10-20T12:00:00.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.display).toBe('expired');
+    expect(summary?.stackedEndDate).toBeUndefined();
+    expect(summary?.stackedTerms).toBeUndefined();
+  });
+
+  it('تمدید صف‌شده بدون دورهٔ جاری: مجموع از همان ردیف صف‌شده حساب می‌شود', () => {
+    const summary = summarizePublicPageSubscriptions(
+      [
+        sub({
+          id: 'queued-only',
+          status: UserSubscriptionStatus.ACTIVE,
+          startDate: new Date('2026-12-20T12:00:00.000Z'),
+          endDate: new Date('2027-03-20T12:00:00.000Z'),
+        }),
+      ],
+      NOW,
+    );
+
+    expect(summary?.display).toBe('scheduled');
+    expect(summary?.stackedEndDate).toBe('2027-03-20T12:00:00.000Z');
+    expect(summary?.stackedTerms).toBe(1);
+  });
+
+  it('تابع خالص: زنجیرهٔ دو ردیفی مستقیم هم درست محاسبه می‌شود', () => {
+    const result = resolvePublicPageStackedValidity(
+      [currentTerm(), queuedThreeMonths()],
+      currentTerm(),
+      NOW,
+    );
+
+    expect(result.terms).toBe(2);
+    expect(result.endDate.toISOString()).toBe('2027-03-20T12:00:00.000Z');
   });
 });
