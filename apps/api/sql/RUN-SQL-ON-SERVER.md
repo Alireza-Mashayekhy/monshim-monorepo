@@ -61,71 +61,152 @@ docker exec -it monshim_mysql_prod mysql -u root -p"$DATABASE_PASSWORD" "$DATABA
 
 ---
 
-## ۲. اگر با **PM2** بالا آمده (بدون Docker)
+## ۲. استقرار با **PM2** (نمونهٔ سرور شما: `monshim-api-production`)
 
-دیتابیس روی خود سرور است (`DATABASE_HOST=127.0.0.1`).
+> ⚠️ در مستندات قدیمی نام پروسه `monshim-backend` نوشته شده، اما روی این سرور
+> **`monshim-api-production`** است. همیشه نام واقعی را از `pm2 list` بردار.
+
+### ۲-۱. یافتن مسیر `.env` واقعی (مهم‌ترین قدم)
+
+`apps/api/src/app.module.ts` → `ConfigModule.forRoot()` است و `envFilePath` ندارد،
+یعنی Nest به‌صورت پیش‌فرض `.env` را از **`cwd` پروسه** می‌خواند — نه از کنار کد.
+پس اول `cwd` را از خود PM2 بپرس:
 
 ```bash
-cd /path/to/monshim/apps/api
-
-# مقادیر را از .env بک‌اند بخوان (توجه: .env در apps/api است، نه ریشه)
-grep -E '^DATABASE_' .env
-
-mysql -h "${DATABASE_HOST:-127.0.0.1}" \
-      -P "${DATABASE_PORT:-3306}" \
-      -u "$DATABASE_USERNAME" \
-      -p"$DATABASE_PASSWORD" \
-      "$DATABASE_NAME" \
-      < sql/club-sms-campaigns.sql
+pm2 jlist | python3 -c "
+import json,sys
+p=[x for x in json.load(sys.stdin) if x['name']=='monshim-api-production'][0]
+e=p['pm2_env']
+print('cwd   =', e.get('pm_cwd'))
+print('script=', e.get('pm_exec_path'))
+print('NODE_ENV =', e.get('NODE_ENV'))
+"
 ```
 
-> 💡 بهتر است `~/.my.cnf` بسازی تا پسورد در `history` و `ps` نیفتد:
-> ```bash
-> printf '[client]\nuser=%s\npassword=%s\n' "$DATABASE_USERNAME" "$DATABASE_PASSWORD" > ~/.my.cnf
-> chmod 600 ~/.my.cnf
-> mysql "$DATABASE_NAME" < sql/club-sms-campaigns.sql
-> ```
+دو حالت ممکن است:
 
----
+| `cwd` | فایل `.env` | ریشهٔ پروژه |
+|---|---|---|
+| `<project>/apps/api` | `<project>/apps/api/.env` | `<project>` |
+| `<project>` (ریشه) | `<project>/.env` ⚠️ | `<project>` |
 
-## ۳. روش بی‌خطر: راه ۲ (اجرای خودکار با گارد بوت)
+> ⚠️ اگر `cwd` ریشهٔ پروژه بود و `.env` آنجاست، **قبل از هر چیز** بخوانید بند
+> ۲-۱-۲ در `DEPLOY-CHECKLIST.md` — این حالت می‌تواند باعث شود `NODE_ENV`
+> خوانده نشود. برای اجرای SQL مهم نیست، ولی برای خود سرویس مهم است.
 
-اگر می‌خواهی دست به دیتابیس نزنی:
+### ۲-۲. روش پیشنهادی: اسکریپت آماده
 
 ```bash
-# ۱) بکاپ بگیر (همیشه، نه فقط این بار)
-docker exec monshim_mysql_prod \
-  mysqldump -u root -p"$DATABASE_PASSWORD" --single-transaction --routines --triggers \
-  "$DATABASE_NAME" | gzip > /var/backups/monshim-$(date +%F-%H%M).sql.gz
+cd /path/to/monshim
 
-# ۲) deploy کن (کامیت dc45d39 یا جدیدتر)
+# فقط بررسی — هیچ تغییری نمی‌دهد
+./apps/api/sql/apply-sql.sh --check
+
+# نمایش دستور بدون اجرا
+./apps/api/sql/apply-sql.sh --dry-run club-sms-campaigns.sql
+
+# اجرا
+./apps/api/sql/apply-sql.sh club-sms-campaigns.sql
+```
+
+اسکریپت خودش:
+1. `cwd` پروسه را از `pm2 jlist` می‌خواند و `.env` همان‌جا را پیدا می‌کند
+2. `DATABASE_*` را از `.env` می‌خواند (بدون `source`، پس مقادیر دارای `#`/`@`/`"` نمی‌شکنند)
+3. اگر `DATABASE_HOST` نام سرویس Docker بود (`mysql`) و resolve نشد، روی `127.0.0.1` می‌رود
+4. اتصال و نسخهٔ MySQL را چک می‌کند
+5. **بکاپ** در `/var/backups/monshim-<تاریخ>.sql.gz` می‌گیرد
+6. فایل را اجرا می‌کند و وضعیت هر جدول را قبل/بعد نشان می‌دهد
+7. پسورد را در `MYSQL_PWD` می‌گذارد (در `ps` و `history` دیده نمی‌شود)
+
+اگر `pm2 jlist` در دسترس نبود یا نام پروسه فرق داشت:
+
+```bash
+./apps/api/sql/apply-sql.sh --app <نام-واقعی> club-sms-campaigns.sql
+./apps/api/sql/apply-sql.sh --env /abs/path/.env club-sms-campaigns.sql
+```
+
+### ۲-۳. روش دستی (بدون اسکریپت)
+
+```bash
+cd /path/to/monshim/apps/api     # همان cwdی که PM2 با آن اجرا می‌کند
+
+# مقادیر را ببین (ستون‌های خالی یعنی سرویس هم نمی‌تواند وصل شود)
+grep -E '^DATABASE_' .env
+
+mysql -h 127.0.0.1 -P 3306 -u root -p 'monshim' \
+  < sql/club-sms-campaigns.sql
+```
+
+برای اینکه پسورد در `history` نماند:
+
+```bash
+printf '[client]\nuser=%s\npassword=%s\n' "$USERNAME" "$PASSWORD" > ~/.my.cnf
+chmod 600 ~/.my.cnf
+mysql monshim < sql/club-sms-campaigns.sql
+```
+
+### ۲-۴. چک نهایی
+
+```bash
+cd /path/to/monshim
+./apps/api/sql/apply-sql.sh --check
+```
+
+باید `club_sms_campaigns` را `OK` ببینی.
+
+## ۳. روش جایگزین: اجرای خودکار با گارد بوت (بدون دست زدن به دیتابیس)
+
+اگر می‌خواهی خودت DDL نزنی، کافی است نسخهٔ جدید را deploy و سرویس را ری‌استارت کنی:
+
+```bash
+# ۱) بکاپ (همیشه، نه فقط این بار)
+cd /path/to/monshim/apps/api
+MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)" \
+  mysqldump -h 127.0.0.1 -u "$(grep '^DATABASE_USERNAME=' .env | cut -d= -f2-)" \
+  --single-transaction --routines --triggers \
+  "$(grep '^DATABASE_NAME=' .env | cut -d= -f2-)" \
+  | gzip > /var/backups/monshim-$(date +%F-%H%M).sql.gz
+
+# ۲) deploy کن (کامیت dc45d39 یا جدیدتر) و ری‌استارت
+pm2 restart monshim-api-production --update-env
+
 # ۳) لاگ بوت را ببین — باید این خط را ببینی:
-docker logs monshim_backend_prod 2>&1 | grep -i "club_sms_campaigns\|کمپین پیامک"
+pm2 logs monshim-api-production --lines 200 --nostream | grep -i "کمپین پیامک"
+```
+
+خروجی موفق:
+
+```
+[Instance 0] [Nest] ... [SmsCampaignSchemaService] جدول «club_sms_campaigns» (کمپین پیامک باشگاه) ساخته شد.
 ```
 
 گارد `SmsCampaignSchemaService` هنگام بوت جدول را `CREATE TABLE IF NOT EXISTS` می‌کند
 و **هرگز مانع بوت نمی‌شود** — اگر مجوز `CREATE` نبود، فقط یک `ERROR` لاگ می‌کند و
 سرویس بالا می‌آید (و کمپین‌ها همچنان ۵۰۳ می‌دهند).
 
+> ⚠️ شرط: `ENABLE_SCHEMA_MUTATIONS` باید `false` **نباشد** (پیش‌فرض `true`).
+> چک سریع: `pm2 env monshim-api-production | grep ENABLE_SCHEMA_MUTATIONS`
+>
+> و `NODE_ENV` باید `production` باشد، نه خالی (بند ۲-۱ را ببینید).
+
 ---
 
 ## ۴. تأیید نهایی — بدون هیچ DDL
 
+روی میزبان PM2، ساده‌ترین راه همان اسکریپت است:
+
 ```bash
-docker exec -i monshim_mysql_prod mysql -u root -p"$DATABASE_PASSWORD" "$DATABASE_NAME" \
-  < apps/api/sql/PRE-DEPLOY-CHECK.sql
+./apps/api/sql/apply-sql.sh --check
 ```
 
-یا نسخهٔ تک‌خطی:
+یا اگر می‌خواهی کل ۲۲ بررسی را ببینی:
 
 ```bash
-docker exec -it monshim_mysql_prod mysql -u root -p"$DATABASE_PASSWORD" "$DATABASE_NAME" -e "
-SELECT 'club_sms_campaigns' AS t, IF(COUNT(*)>0,'OK','MISSING') AS st FROM INFORMATION_SCHEMA.TABLES
-  WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='club_sms_campaigns'
-UNION ALL SELECT 'club_customers', IF(COUNT(*)>0,'OK','MISSING') FROM INFORMATION_SCHEMA.TABLES
-  WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='club_customers'
-UNION ALL SELECT 'customer_groups', IF(COUNT(*)>0,'OK','MISSING') FROM INFORMATION_SCHEMA.TABLES
-  WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='customer_groups';"
+cd /path/to/monshim/apps/api
+MYSQL_PWD="$(grep '^DATABASE_PASSWORD=' .env | cut -d= -f2-)" \
+  mysql -h 127.0.0.1 -u "$(grep '^DATABASE_USERNAME=' .env | cut -d= -f2-)" \
+  "$(grep '^DATABASE_NAME=' .env | cut -d= -f2-)" \
+  < sql/PRE-DEPLOY-CHECK.sql
 ```
 
 **همه باید `OK` باشند.** اگر یکی `MISSING` بود، کمپین/دراور باشگاه می‌شکند.
