@@ -92,7 +92,7 @@ zoom 2×، `kb=195` در auto-zoom 1.3×).
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `apps/web/lib/viewport-geometry.ts`             | ماژول خالص هندسهٔ دید: `readViewportGeometry`, `estimateViewportInset`, `isTextEntryElement` |
 | `apps/web/lib/viewport-geometry.test.ts`        | ۱۳ تست واحد برای هندسه (zoom، پن، نوار آدرس، وارونه‌شدن مقادیر)                              |
-| `apps/web/tests/session/drawer-keyboard.e2e.ts` | ۱۶ تست E2E اختصاصی Drawer + کیبورد                                                           |
+| `apps/web/tests/session/drawer-keyboard.e2e.ts` | ۱۹ تست E2E اختصاصی Drawer + کیبورد (شامل ماتریس دستگاه)                                      |
 
 ### حذف‌شده
 
@@ -227,8 +227,8 @@ DrawerContent   fixed, bottom: var(--kb), max-height: overlay-fit (--vvh)
 
 `mobile-viewport` (۵)، `birth-date-picker`، `club-sms-campaign`،
 `barber-reviews` — همه سبز. `drawer-keyboard` + `mobile-viewport` +
-`birth-date-picker` = **۲۷ پاس، ۰ خطا**. کل مجموعه: **۸۱ پاس، ۱ خطای از پیش
-موجود** (پیش از افزودن ۳ تست ماتریس).
+`birth-date-picker` + `club-sms-campaign` = **۲۹ پاس، ۰ خطا**. کل مجموعه پس
+از افزودن ۳ تست ماتریس: **۸۴ پاس، ۱ خطای از پیش موجود**.
 
 ---
 
@@ -263,13 +263,13 @@ Android (Chrome + Gboard) این سه سناریو دستی چک شود: فوک�
 
 ## ۷) نتیجهٔ Build و Type Check
 
-| بررسی                                  | نتیجه                        |
-| -------------------------------------- | ---------------------------- |
-| `pnpm test` (۱۹۰ تست)                  | ✅ **PASS**                  |
-| `npx tsc --noEmit`                     | ✅ **PASS** (بدون خطا)       |
-| `next build` (production, clean cache) | ✅ **PASS**                  |
-| `npx eslint` روی فایل‌های کلیدی        | ✅ **PASS** (بدون هشدار)     |
-| E2E کامل (`run-e2e.mjs`)               | ۸۱ پاس / ۱ خطای از پیش موجود |
+| بررسی                                  | نتیجه                                        |
+| -------------------------------------- | -------------------------------------------- |
+| `pnpm test` (۱۹۰ تست)                  | ✅ **PASS**                                  |
+| `npx tsc --noEmit`                     | ✅ **PASS** (بدون خطا)                       |
+| `next build` (production, clean cache) | ✅ **PASS**                                  |
+| `npx eslint` روی فایل‌های کلیدی        | ✅ **PASS** (بدون هشدار)                     |
+| E2E کامل (`run-e2e.mjs`)               | ۸۱ پاس / ۱ خطای از پیش موجود (پیش از ماتریس) |
 
 **دربارهٔ آن یک خطا:** `auth-session.e2e.ts` ←
 «a disabled user with an unexpired access token…». این تست روی **کامیت
