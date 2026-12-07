@@ -384,7 +384,8 @@ export function WinbackSmsPanel() {
             {excludedCount > 0 && (
               <span className="flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 font-medium text-gray-600">
                 <CircleSlash size={10} />
-                {excludedCount.toLocaleString('fa-IR')} حذف می‌شود (تازه آمده)
+                {excludedCount.toLocaleString('fa-IR')} حذف می‌شود — دلیل هر
+                ردیف کنارش نوشته شده
               </span>
             )}
             <span className="text-gray-500">
