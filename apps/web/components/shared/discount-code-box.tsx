@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { toPersianDigits } from '@/lib/utils';
 import { quotePublicPageDiscount } from '@/services/features/public-page/api';
+import { splitDiscountQuotes } from '@/services/features/public-page/discount-apply';
 import { PublicPageDiscountQuote } from '@/services/features/public-page/types';
 
 /** هدفِ خریدی که کد تخفیف برایش اعمال می‌شود */
@@ -40,8 +41,17 @@ interface DiscountCodeBoxProps {
  * (target=PUBLIC_PAGE) و هم اشتراک پیامکی (target=SUBSCRIPTION).
  *
  * فقط کد + هدف + شناسه پلن به بک‌اند می‌رود؛ قیمت واقعی هر پلن، مبلغ
- * تخفیف و شرط‌های سقف استفاده در بک‌اند سنجیده می‌شود. اگر استعلام یکی از
- * پلن‌ها شکست بخورد (کد نامعتبر/منقضی/سقف تمام)، هیچ تخفیفی اعمال نمی‌شود.
+ * تخفیف و شرط‌های سقف استفاده در بک‌اند سنجیده می‌شود.
+ *
+ * ## چرا «همه یا هیچ» نماند
+ * قبلاً اگر استعلام **هر** پلنی شکست می‌خورد، هیچ تخفیفی اعمال نمی‌شد.
+ * با آمدن «کد مخصوص یک پلن مشخص» این قاعده کل قابلیت را می‌شکست: استعلام
+ * پلن‌های دیگر به‌درستی رد می‌شود، ولی پلن مجاز هم بی‌تخفیف می‌ماند.
+ *
+ * قاعدهٔ جدید: استعلام همهٔ پلن‌ها هم‌زمان (`allSettled`)؛ اگر **حداقل
+ * یک** پلن مجاز باشد، تخفیف فقط روی همان پلن‌ها اعمال می‌شود و به کاربر
+ * گفته می‌شود کد برای کدام پلن‌هاست. اگر هیچ پلنی جواب نداد، خطای اولین
+ * رد — که گویاترین پیام را دارد («مخصوص پلن آغاز است») — نمایش داده می‌شود.
  */
 export function DiscountCodeBox({
   target,
@@ -61,7 +71,7 @@ export function DiscountCodeBox({
     setPending(true);
     setError(null);
     try {
-      const results = await Promise.all(
+      const settled = await Promise.allSettled(
         plans.map(plan =>
           quotePublicPageDiscount({
             code: clean,
@@ -70,19 +80,37 @@ export function DiscountCodeBox({
           }),
         ),
       );
-      const quotes: DiscountQuotesByPlan = {};
-      plans.forEach((plan, index) => {
-        quotes[plan.id] = results[index].data;
-      });
-      const first = results[0].data;
+
+      const { allowedPlanIds, quotes, partial, firstRejection } =
+        splitDiscountQuotes(settled, plans);
+
+      if (allowedPlanIds.length === 0) {
+        // هیچ پلنی مجاز نیست: پیام دقیق سرور را نشان بده.
+        setError(
+          getApiErrorMessage(
+            firstRejection,
+            'این کد تخفیف برای پلن‌های فعلی معتبر نیست',
+          ),
+        );
+        return;
+      }
+
+      const first = quotes[allowedPlanIds[0]];
       onAppliedChange({
         code: first.code,
         percentOff: first.percentOff,
         quotes,
       });
       setCode('');
+
+      /*
+       * اگر کد فقط روی بخشی از پلن‌ها معتبر است، کاربر باید بداند —
+       * وگرنه روی پلن بدون تخفیف کلیک می‌کند و فکر می‌کند کد کار نکرد.
+       */
       toast.success(
-        `کد تخفیف ${toPersianDigits(first.percentOff)}٪ روی پلن‌ها اعمال شد`,
+        partial
+          ? `کد تخفیف ${toPersianDigits(first.percentOff)}٪ فقط روی ${toPersianDigits(allowedPlanIds.length)} پلن از ${toPersianDigits(plans.length)} پلن اعمال شد`
+          : `کد تخفیف ${toPersianDigits(first.percentOff)}٪ روی پلن‌ها اعمال شد`,
       );
     } catch (err) {
       setError(getApiErrorMessage(err, 'کد تخفیف نامعتبر است'));

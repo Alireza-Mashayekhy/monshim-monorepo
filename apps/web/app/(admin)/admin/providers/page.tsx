@@ -454,6 +454,7 @@ export default function AdminBarbersPage() {
               <TableHead className="w-16">شناسه</TableHead>
               <TableHead>آرایشگر و سالن</TableHead>
               <TableHead>شماره تماس</TableHead>
+              <TableHead>استان</TableHead>
               <TableHead>شهر</TableHead>
               <TableHead>وضعیت پروفایل</TableHead>
               <TableHead>وضعیت نمایش</TableHead>
@@ -466,7 +467,7 @@ export default function AdminBarbersPage() {
             {isLoading ? (
               <TableRow>
                 <TableCell
-                  colSpan={9}
+                  colSpan={10}
                   className="py-10 text-center text-muted-foreground"
                 >
                   در حال دریافت فهرست آرایشگرها…
@@ -475,7 +476,7 @@ export default function AdminBarbersPage() {
             ) : isError ? (
               <TableRow>
                 <TableCell
-                  colSpan={9}
+                  colSpan={10}
                   className="py-10 text-center text-destructive"
                 >
                   دریافت فهرست آرایشگرها ناموفق بود. صفحه را بازخوانی کنید.
@@ -484,7 +485,7 @@ export default function AdminBarbersPage() {
             ) : barbers.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={9}
+                  colSpan={10}
                   className="py-10 text-center text-muted-foreground"
                 >
                   آرایشگری پیدا نشد.
@@ -505,6 +506,7 @@ export default function AdminBarbersPage() {
                   <TableCell dir="ltr" className="text-right">
                     {barber.phone || '—'}
                   </TableCell>
+                  <TableCell>{barber.provinceName || '—'}</TableCell>
                   <TableCell>{barber.cityName || '—'}</TableCell>
                   <TableCell>
                     <span

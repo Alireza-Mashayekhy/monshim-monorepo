@@ -5,7 +5,6 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
-import { useKeyboardCloseFix } from '@/hooks/use-keyboard-close-fix';
 import { cn } from '@/lib/utils';
 
 function Dialog({
@@ -58,11 +57,6 @@ function DialogContent({
   showCloseButton?: boolean;
 }) {
   const contentRef = React.useRef<HTMLDivElement>(null);
-
-  // هنگام بسته شدن کیبورد موبایل، اگر مرورگر (معروف است iOS) صفحه را
-  // هنگام فوکوس روی ورودی‌های دیالوگ جابه‌جا کرده و جا گذاشته باشد،
-  // به موقعیت قبل برمی‌گرداند — دقیقاً همان رفتاری که Drawer/Sheet دارند.
-  useKeyboardCloseFix(contentRef);
 
   const setRef = React.useCallback(
     (node: HTMLDivElement | null) => {

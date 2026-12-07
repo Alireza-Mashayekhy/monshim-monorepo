@@ -143,3 +143,31 @@ test('فیلتر «وضعیت پروفایل» هم به‌صورت مستقل �
     })
     .toBe(true);
 });
+
+/**
+ * ستون «استان» در جدول مدیریت آرایشگرها.
+ *
+ * درخواست کاربر: «در لیست آرایشگرها علاوه بر شهر، استان هم نشون داده بشه».
+ * شهر تنها برای تفکیک شهرهای هم‌نام کافی نیست، پس هر ردیف باید هر دو ستون را
+ * داشته باشد و ترتیب سرستون‌ها هم استان → شهر باشد.
+ */
+test('ستون استان در هر ردیف کنار شهر نمایش داده می‌شود', async ({
+  page,
+  context,
+}) => {
+  await configure({});
+  await signIn(context);
+  await page.goto('/admin/providers');
+
+  const headers = page.locator('thead th');
+  await expect(headers).toContainText(['استان', 'شهر']);
+
+  // ترتیب: استان بلافاصله قبل از شهر.
+  const headerTexts = await headers.allInnerTexts();
+  expect(headerTexts.indexOf('استان')).toBe(headerTexts.indexOf('شهر') - 1);
+
+  const row = page.locator('tbody tr').first();
+  await expect(row).toBeVisible();
+  await expect(row.locator('td').nth(3)).toHaveText('تهران'); // استان
+  await expect(row.locator('td').nth(4)).toHaveText('تهران'); // شهر
+});

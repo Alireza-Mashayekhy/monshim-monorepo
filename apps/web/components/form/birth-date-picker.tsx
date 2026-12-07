@@ -213,7 +213,7 @@ export function BirthDatePicker({
           <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/40" />
           <Dialog.Content
             dir="rtl"
-            className="fixed inset-x-0 bottom-0 z-[101] max-h-[90dvh] overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl outline-none md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:w-[420px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl"
+            className="fixed inset-x-0 bottom-[var(--kb,0px)] z-[101] max-h-[min(90%,calc(var(--vvh,100dvh)-1rem))] overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl outline-none md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:max-h-none md:w-[420px] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl"
             onPointerDown={event => event.stopPropagation()}
           >
             <Dialog.Title className="text-center text-base font-bold">

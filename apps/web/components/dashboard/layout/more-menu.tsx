@@ -13,10 +13,12 @@ import {
   DrawerDescription,
   DrawerTitle,
 } from '@/components/ui/drawer';
+import { usePendingBookingsCount } from '@/hooks/use-pending-bookings-count';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/utils';
 import { useLogout } from '@/services/features/auth/hooks';
 
+import PendingBadge from './pending-badge';
 import { isRouteActive, moreMenuGroups, type MoreMenuItem } from './routes';
 
 /** هم‌عرض با breakpoint `lg` که نوار پایین در آن پنهان می‌شود. */
@@ -188,6 +190,8 @@ interface MoreMenuLinkProps {
 
 function MoreMenuLink({ item, active, onNavigate }: MoreMenuLinkProps) {
   const Icon = item.icon;
+  const isAppointments = item.href === '/dashboard/appointments';
+  const { count: pendingCount } = usePendingBookingsCount(isAppointments);
 
   return (
     <Link
@@ -227,6 +231,8 @@ function MoreMenuLink({ item, active, onNavigate }: MoreMenuLinkProps) {
           </span>
         )}
       </span>
+
+      {isAppointments && <PendingBadge count={pendingCount} onStrong={active} />}
 
       <ChevronLeft
         size={16}

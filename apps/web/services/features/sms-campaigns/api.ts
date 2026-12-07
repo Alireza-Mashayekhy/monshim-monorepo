@@ -7,6 +7,16 @@ import {
 } from '@/services/api/types';
 
 import {
+  AutomaticSmsInsights,
+  AutomaticSmsKind,
+  AutomaticSmsLog,
+  AutomaticSmsPreview,
+  AutomaticSmsSettings,
+  CreateWinbackSmsDto,
+  PreviewWinbackDto,
+  UpdateAutomaticSmsSettingsDto,
+} from './automatic-types';
+import {
   AdminSmsCampaignQuery,
   CreateSmsCampaignDto,
   SmsCampaign,
@@ -95,4 +105,77 @@ export const retrySmsCampaign = async (
     endpoints.adminSmsCampaigns.retry(id),
   );
   return data?.data;
+};
+
+/* ─────────────────  پیامک خودکار (تولد/ترمیم)  ───────────────── */
+
+export const getAutomaticSmsSettings = async (): Promise<AutomaticSmsSettings> => {
+  const { data } = await api.get<ApiSingleResponse<AutomaticSmsSettings>>(
+    endpoints.club.automaticSms.settings,
+  );
+  return data?.data;
+};
+
+export const updateAutomaticSmsSettings = async (
+  dto: UpdateAutomaticSmsSettingsDto,
+): Promise<AutomaticSmsSettings> => {
+  const { data } = await api.post<ApiSingleResponse<AutomaticSmsSettings>>(
+    endpoints.club.automaticSms.settings,
+    dto,
+  );
+  return data?.data;
+};
+
+export const getAutomaticSmsInsights = async (): Promise<AutomaticSmsInsights> => {
+  const { data } = await api.get<ApiSingleResponse<AutomaticSmsInsights>>(
+    endpoints.club.automaticSms.insights,
+  );
+  return data?.data;
+};
+
+export const previewBirthdaySms = async (): Promise<AutomaticSmsPreview> => {
+  const { data } = await api.get<ApiSingleResponse<AutomaticSmsPreview>>(
+    endpoints.club.automaticSms.previewBirthday,
+  );
+  return data?.data;
+};
+
+export const previewWinbackSms = async (
+  dto: PreviewWinbackDto,
+): Promise<AutomaticSmsPreview> => {
+  const { data } = await api.post<ApiSingleResponse<AutomaticSmsPreview>>(
+    endpoints.club.automaticSms.previewWinback,
+    dto,
+  );
+  return data?.data;
+};
+
+export const createWinbackSms = async (
+  dto: CreateWinbackSmsDto,
+): Promise<{
+  id: string;
+  recipientCount: number;
+  skippedCount: number;
+  scheduledOn: string;
+}> => {
+  const { data } = await api.post<
+    ApiSingleResponse<{
+      id: string;
+      recipientCount: number;
+      skippedCount: number;
+      scheduledOn: string;
+    }>
+  >(endpoints.club.automaticSms.winback, dto);
+  return data?.data;
+};
+
+export const getAutomaticSmsLogs = async (
+  kind?: AutomaticSmsKind,
+): Promise<AutomaticSmsLog[]> => {
+  const { data } = await api.get<
+    ApiListResponse<AutomaticSmsLog> | ApiSingleResponse<AutomaticSmsLog[]>
+  >(endpoints.club.automaticSms.logs, {
+    params: kind ? { kind } : undefined,
+  });
+  return extractList<AutomaticSmsLog>(data?.data);
 };

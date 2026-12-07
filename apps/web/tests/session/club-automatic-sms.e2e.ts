@@ -1,0 +1,191 @@
+import { type BrowserContext, expect, test } from '@playwright/test';
+
+/**
+ * تب‌های «تولد» و «ترمیم» در دراور پیامک باشگاه مشتریان.
+ *
+ * ۱) تب تولد: کلید فعال‌سازی، متن با متغیر، پیش‌نمایش زنده، فهرست متولدین
+ *    امروز و هشدار «بدون تاریخ تولد».
+ * ۲) تب ترمیم: انتخاب مشتری، انتخاب روز ارسال (میان‌بر + تقویم) و ارسال
+ *    بدنهٔ درست به `/club/automatic-sms/winback` با `scheduledOn`.
+ *
+ * جریان «گروهی» در `club-sms-campaign.e2e.ts` تست می‌شود؛ این فایل عمداً
+ * دست به آن نمی‌زند تا اگر تب‌ها چیزی را بشکنند، جدا معلوم شود.
+ */
+
+const api = 'http://127.0.0.1:43101';
+const cookieBase =
+  process.env.SESSION_E2E_CROSS_HOST === '1'
+    ? 'http://api.monshim.test:43101'
+    : 'http://127.0.0.1:43100';
+
+async function configure(options: Record<string, unknown>) {
+  await fetch(`${api}/__test/reset`, { method: 'POST' });
+  await fetch(`${api}/__test/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(options),
+  });
+}
+
+async function signIn(context: BrowserContext) {
+  await context.addCookies([
+    { name: 'access_token', value: 'valid', url: cookieBase },
+  ]);
+}
+
+type BodyEvent = {
+  path: string;
+  phase: string;
+  body?: Record<string, unknown>;
+};
+
+async function events(): Promise<BodyEvent[]> {
+  const response = (await (await fetch(`${api}/__test/events`)).json()) as {
+    data?: BodyEvent[];
+  };
+  return (response.data ?? []) as BodyEvent[];
+}
+
+async function lastBody(path: string): Promise<Record<string, unknown> | null> {
+  const bodies = (await events()).filter(
+    event => event.path === path && event.phase === 'body',
+  );
+  return bodies.at(-1)?.body ?? null;
+}
+
+test('تب تولد: فعال‌سازی، ویرایش متن و دیدن متولدین امروز', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+
+  // تب تولد در دسترس است و جریان گروهی دست‌نخورده می‌ماند
+  await expect(page.getByTestId('tab-bulk')).toBeVisible();
+  await page.getByTestId('tab-birthday').click();
+
+  // وضعیت اولیه: خاموش
+  await expect(page.getByTestId('birthday-switch')).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+
+  // متن پیش‌فرضِ سرور نمایش داده می‌شود
+  await expect(page.getByTestId('birthday-message')).toHaveValue(
+    /تولدت مبارک/,
+  );
+
+  // متولد امروز: یک نفر (بقیه «بدون تاریخ تولد»)
+  await expect(page.getByTestId('birthday-today-count')).toContainText('۱');
+  await expect(page.getByTestId('birthday-recipient')).toHaveCount(1);
+  await expect(page.getByText(/تاریخ تولد ثبت‌شده ندارند/)).toBeVisible();
+
+  // فعال‌سازی → POST تنظیمات با birthdayEnabled:true (و نه چیز دیگر)
+  await page.getByTestId('birthday-switch').click();
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/settings');
+      return body?.birthdayEnabled === true;
+    })
+    .toBe(true);
+  // PATCH واقعی: فقط همان فیلد در بدنه است، نه متن
+  const enableBody = await lastBody('/api/club/automatic-sms/settings');
+  expect(enableBody && 'birthdayMessage' in enableBody).toBe(false);
+
+  // ویرایش متن و ذخیره
+  const newMessage = '{{customerName}} جان، تولدت مبارک!';
+  await page.getByTestId('birthday-message').fill(newMessage);
+  await page.getByTestId('save-birthday-message').click();
+
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/settings');
+      return body?.birthdayMessage === newMessage;
+    })
+    .toBe(true);
+});
+
+test('تب ترمیم: انتخاب مشتری، انتخاب روز و زمان‌بندی با تاریخ درست', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('tab-winback').click();
+
+  // انتخاب یک مشتری → پیش‌نمایش درخواست می‌شود
+  await page.getByTestId('winback-customer-checkbox').first().check();
+  await expect(page.getByTestId('winback-selected')).toContainText('۱');
+
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/preview/winback');
+      return Array.isArray(body?.customerIds) && body.customerIds.length === 1;
+    })
+    .toBe(true);
+
+  // قبل از انتخاب تاریخ، دکمهٔ ارسال غیرفعال است — تاریخ بخش اجباری است
+  await expect(page.getByTestId('submit-winback')).toBeDisabled();
+
+  // میان‌بر «فردا» → دکمه فعال و تاریخ در body
+  await page.getByTestId('date-preset-tomorrow').click();
+  await expect(page.getByTestId('submit-winback')).toBeEnabled();
+
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+
+  await page.getByTestId('submit-winback').click();
+
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/winback');
+      return body?.scheduledOn;
+    })
+    .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  const body = await lastBody('/api/club/automatic-sms/winback');
+  // تاریخ باید همان «فردا»ی تهران باشد (اختلاف حداکثر یک روز در مرز نیمه‌شب)
+  const diff = Math.abs(
+    (new Date(`${body?.scheduledOn}T00:00:00Z`).getTime() -
+      new Date(`${tomorrow}T00:00:00Z`).getTime()) /
+      (24 * 60 * 60 * 1000),
+  );
+  expect(diff).toBeLessThanOrEqual(1);
+  expect(Array.isArray(body?.customerIds)).toBe(true);
+});
+
+test('تب‌ها هنگام نوشتن کمپین گروهی قفل می‌شوند تا متن گم نشود', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  // در نمای نوشتن، تب‌ها غیرفعال‌اند
+  await expect(page.getByTestId('tab-birthday')).toBeDisabled();
+  await expect(page.getByTestId('tab-winback')).toBeDisabled();
+
+  // انصراف → دوباره فعال
+  await page.getByRole('button', { name: 'انصراف' }).click();
+  await expect(page.getByTestId('tab-birthday')).toBeEnabled();
+});

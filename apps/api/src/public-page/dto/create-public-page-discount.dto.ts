@@ -1,9 +1,13 @@
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   Min,
@@ -26,6 +30,21 @@ export class CreatePublicPageDiscountDto {
   @IsOptional()
   @IsIn(DISCOUNT_APPLICABLE_TO)
   applicableTo?: DiscountApplicableTo;
+
+  /**
+   * پلن‌های مجاز (`subscription_plans.id`). خالی/حذف‌شده = همهٔ پلن‌های
+   * همان `applicableTo`.
+   *
+   * مثال: کد «SUMMER59» با `applicableTo: 'SUBSCRIPTION'` و
+   * `applicablePlanIds: [<id پلن آغاز>]` فقط روی پلن ۵۹٬۰۰۰ تومانی
+   * کار می‌کند و روی بقیهٔ پلن‌های پیامکی پیام روشن می‌دهد.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50, { message: 'حداکثر ۵۰ پلن قابل انتخاب است' })
+  @ArrayUnique({ message: 'پلن تکراری در فهرست هست' })
+  @IsUUID('4', { each: true, message: 'شناسهٔ پلن معتبر نیست' })
+  applicablePlanIds?: string[] | null;
 
   /** سقف کل استفاده‌های موفق (NULL/حذف‌شده = نامحدود). */
   @IsOptional()

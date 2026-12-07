@@ -287,7 +287,13 @@ export const useModerateBarberReview = () => {
     mutationFn: ({ id, dto }: { id: string; dto: ModerateBarberReviewDto }) =>
       moderateBarberReview(id, dto),
 
-    onSuccess: () => {
+    onSuccess: response => {
+      // پیام موفقیت از سرور می‌آید («نظر با موفقیت تایید شد» / «نظر رد شد»)
+      // تا ادمین بداند عملیات انجام شده — قبلاً هیچ بازخوردی نمایش داده نمی‌شد
+      // و ردیف فقط از لیست «در انتظار» ناپدید می‌شد.
+      const message = (response as { message?: string } | undefined)?.message;
+      toast.success(message || 'بررسی نظر ثبت شد.');
+
       queryClient.invalidateQueries({ queryKey: ['adminBarberReviews'] });
       queryClient.invalidateQueries({ queryKey: ['barber-reviews'] });
       queryClient.invalidateQueries({ queryKey: ['my-barber-reviews'] });

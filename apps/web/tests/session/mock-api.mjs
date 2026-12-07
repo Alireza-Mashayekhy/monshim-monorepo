@@ -6,6 +6,98 @@ let options = {};
 let events = [];
 /** کمپین‌های ارسال گروهی پیامک — state بین درخواست‌ها. */
 let campaigns = [];
+/**
+ * تنظیمات پیامک خودکار (تولد/ترمیم). مثل بک‌اند واقعی با پیش‌فرض‌های
+ * معنی‌دار شروع می‌شود تا UI بدون «ردیف ذخیره‌شده» هم قابل تست باشد.
+ */
+const defaultAutomaticSmsSettings = () => ({
+  birthdayEnabled: false,
+  birthdayMessage: '{{customerName}} عزیز، تولدت مبارک!',
+  birthdayPlaceholders: ['customerName', 'salonName'],
+  winbackEnabled: false,
+  winbackMessage: '{{customerName}} عزیز، دلمان تنگ شده',
+  winbackDayOfMonth: 1,
+  winbackMinDays: 60,
+  dailyCap: 100,
+  sendHour: 9,
+  lastBirthdayRunOn: null,
+  lastWinbackRunOn: null,
+});
+let automaticSmsSettings = defaultAutomaticSmsSettings();
+
+/**
+ * نظرات نمونهٔ پنل ادمین — هر وضعیت یکی، تا تب‌ها و عملیات تایید/رد
+ * واقعاً قابل سنجش باشند. `options.adminReviews` می‌تواند جایگزینش شود.
+ */
+const defaultAdminReviews = () => [
+  {
+    id: 'review-pending',
+    rating: 5,
+    comment: 'سالن تمیز و آرایشگر خوش‌برخورد بود.',
+    status: 'pending',
+    adminNote: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    customer: { id: 11, fullName: 'مریم احمدی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+  {
+    id: 'review-approved',
+    rating: 4,
+    comment: 'کارش حرف نداشت.',
+    status: 'approved',
+    adminNote: null,
+    createdAt: '2026-11-20T10:00:00.000Z',
+    customer: { id: 12, fullName: 'علی رضایی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+  {
+    id: 'review-rejected',
+    rating: 1,
+    comment: 'نظر توهین‌آمیز برای تست',
+    status: 'rejected',
+    adminNote: 'محتوای نامناسب',
+    createdAt: '2026-11-10T10:00:00.000Z',
+    customer: { id: 13, fullName: 'کاربر آزمایشی' },
+    barber: { id: 'barber-73', userId: 73, salonName: 'سالن نمونه' },
+  },
+];
+
+/**
+ * پلن‌هایی که یک کد تخفیف می‌تواند به آن‌ها محدود شود — هر دو نوع، چون
+ * کد تخفیف هم اشتراک پیامکی و هم صفحهٔ اختصاصی را پوشش می‌دهد.
+ *
+ * قیمت‌ها عمداً همان قیمت‌های واقعی seed هستند تا «مخصوص پلن ۵۹ تومانی»
+ * در تست خوانا باشد.
+ */
+const discountTargetPlans = [
+  {
+    id: '11111111-aaaa-4aaa-8aaa-111111111111',
+    name: 'پلن آغاز',
+    planKey: 'starter',
+    planType: 'sms',
+    price: 59000,
+    smsCount: 100,
+    durationDays: 30,
+  },
+  {
+    id: '22222222-aaaa-4aaa-8aaa-222222222222',
+    name: 'پلن پایه',
+    planKey: 'basic',
+    planType: 'sms',
+    price: 169000,
+    smsCount: 300,
+    durationDays: 30,
+  },
+  {
+    id: '33333333-aaaa-4aaa-8aaa-333333333333',
+    name: 'پروفایل اختصاصی یک‌ماهه',
+    planKey: 'public_page_monthly',
+    planType: 'public_page',
+    price: 99000,
+    smsCount: 0,
+    durationDays: 30,
+  },
+];
 
 const user = () => ({
   id: 42,
@@ -105,7 +197,11 @@ http
     if (path === '/__test/reset') {
       options = {};
       events = [];
+      // نظرات نمونه هم هر بار از نو ساخته می‌شوند تا تایید/ردِ تست قبلی روی
+      // تست بعدی اثر نگذارد.
+      options.adminReviews = defaultAdminReviews();
       campaigns = [];
+      automaticSmsSettings = defaultAutomaticSmsSettings();
       return send(res, 200, {});
     }
     if (path === '/__test/config') {
@@ -287,6 +383,8 @@ http
           fullName: barber.fullName,
           phone: '09120000073',
           salonName: barber.salonName,
+          // استان و شهر جدا — ادمین هر دو ستون را در یک ردیف می‌بیند.
+          provinceName: 'تهران',
           cityName: 'تهران',
           isApproved: options.managementApproved ?? true,
           isActive: accountActive && visible,
@@ -362,6 +460,35 @@ http
     }
     if (path === '/api/wallet/balance') return send(res, 200, { balance: 0 });
 
+    /**
+     * نوبت‌های آرایشگر — برای بدج «در انتظار تایید» در منو/تب/کارت خلاصه.
+     * تعداد از `pendingBookingCount` خوانده می‌شود تا تست بتواند عدد دلخواه
+     * را بگذارد؛ پیش‌فرض صفر است تا بقیهٔ تست‌ها دست‌نخورده بمانند.
+     */
+    if (path === '/api/bookings/barber/my') {
+      const query = new URL(req.url, `http://127.0.0.1:${port}`).searchParams;
+      const status = query.get('status');
+      const count =
+        status === 'pending' ? (options.pendingBookingCount ?? 0) : 0;
+      const bookings = Array.from({ length: count }).map((_, index) => ({
+        id: `pending-booking-${index + 1}`,
+        status: 'pending',
+        date: '2026-12-10',
+        time: '10:00',
+        customer: { id: 100 + index, fullName: `مشتری ${index + 1}` },
+        service: { id: 'service-1', name: 'کوتاهی مو', price: 150000 },
+      }));
+      return send(res, 200, {
+        data: bookings,
+        pagination: {
+          page: 1,
+          limit: 100,
+          total: bookings.length,
+          totalPages: 1,
+        },
+      });
+    }
+
     // ── فرم «ثبت نوبت دستی» داشبورد (تست viewport/کیبورد موبایل) ──
     if (path === '/api/services/my-services') {
       return send(res, 200, [
@@ -402,6 +529,86 @@ http
       return send(res, 201, { id: 'booking-new-1' });
     }
 
+    /**
+     * نظرات برای بررسی در پنل ادمین (`/admin/reviews`).
+     *
+     * این مسیر عمداً «سخت‌گیر» است: `status` را فقط از مقادیر مجاز می‌پذیرد و
+     * در غیر این صورت ۴۰۰ برمی‌گرداند — دقیقاً مثل `ValidationPipe` واقعی که
+     * با `forbidNonWhitelisted` کار می‌کند. هدف این است که رگرسیون «۴۰۰ روی
+     * لیست نظرات» در e2e هم دیده شود، نه فقط در تست‌های HTTP بک‌اند.
+     */
+    if (path === '/api/admin/barber-reviews') {
+      const query = new URL(req.url, `http://127.0.0.1:${port}`).searchParams;
+      const status = query.get('status');
+      events.push({
+        path,
+        phase: 'query',
+        query: Object.fromEntries(query),
+      });
+
+      if (
+        status !== null &&
+        !['pending', 'approved', 'rejected', 'all'].includes(status)
+      ) {
+        return send(res, 400, {
+          message: ['property status should not exist'],
+        });
+      }
+
+      const seed = options.adminReviews ?? defaultAdminReviews();
+      const filtered =
+        status && status !== 'all'
+          ? seed.filter(review => review.status === status)
+          : seed;
+
+      return send(res, 200, {
+        data: filtered,
+        pagination: {
+          page: Number(query.get('page') ?? 1),
+          limit: Number(query.get('limit') ?? 10),
+          total: filtered.length,
+          totalPages: 1,
+        },
+      });
+    }
+
+    const moderateMatch = path.match(/^\/api\/admin\/barber-reviews\/([^/]+)$/);
+    if (moderateMatch && req.method === 'PATCH') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+
+      if (!['approved', 'rejected'].includes(body?.status)) {
+        return send(res, 400, {
+          message: ['status must be one of the following values: approved, rejected'],
+        });
+      }
+
+      options.moderatedReviews = [
+        ...(options.moderatedReviews ?? []),
+        { id: moderateMatch[1], ...body },
+      ];
+
+      // ردیف واقعی هم به‌روز می‌شود تا لیست بعد از invalidate همان وضعیت
+      // جدید را نشان دهد (نه وضعیت کهنه).
+      const seeded = options.adminReviews ?? defaultAdminReviews();
+      const target = seeded.find(review => review.id === moderateMatch[1]);
+      if (target) target.status = body.status;
+
+      // شکل پاسخ با `ResponseInterceptor` واقعی یکی است:
+      // `{ status, message, data }` — پیام موفقیت در `message` می‌نشیند.
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(
+        JSON.stringify({
+          status: 200,
+          message:
+            body.status === 'approved'
+              ? 'نظر با موفقیت تایید شد'
+              : 'نظر رد شد',
+          data: target ?? { id: moderateMatch[1], status: body.status },
+        }),
+      );
+    }
+
     // ── ارسال گروهی پیامک باشگاه مشتریان (کمپین) ──
     const clubCustomers = [
       { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: null },
@@ -410,6 +617,14 @@ http
       { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: null },
       { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: null },
     ];
+
+    // ── پلن‌های قابل هدف‌گیری در کد تخفیف (پنل ادمین) ──
+    if (
+      path === '/api/admin/subscriptions/discount-plans' &&
+      req.method === 'GET'
+    ) {
+      return send(res, 200, discountTargetPlans);
+    }
 
     if (path === '/api/club/customers' && req.method === 'GET') {
       const query = Object.fromEntries(
@@ -465,6 +680,103 @@ http
     }
     if (path === '/api/club/campaigns' && req.method === 'GET') {
       return send(res, 200, campaigns);
+    }
+
+    // ── پیامک خودکار باشگاه: تولد و ترمیم ──
+    if (path === '/api/club/automatic-sms/settings') {
+      if (req.method === 'GET') {
+        return send(res, 200, automaticSmsSettings);
+      }
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      automaticSmsSettings = { ...automaticSmsSettings, ...body };
+      return send(res, 201, automaticSmsSettings);
+    }
+
+    if (path === '/api/club/automatic-sms/insights' && req.method === 'GET') {
+      return send(res, 200, {
+        totalCustomers: clubCustomers.length,
+        customersWithBirthDate: 3,
+        customersWithoutBirthDate: clubCustomers.length - 3,
+        birthdaysToday: 1,
+        winbackEligible: 2,
+        smsRemaining: 490,
+        todayIso: '2026-12-07',
+        sendHour: 9,
+        sendTimeReached: true,
+      });
+    }
+
+    if (
+      path === '/api/club/automatic-sms/preview/birthday' &&
+      req.method === 'GET'
+    ) {
+      return send(res, 200, {
+        kind: 'birthday',
+        totalCustomers: clubCustomers.length,
+        eligibleCount: 1,
+        excludedCount: clubCustomers.length - 1,
+        segmentsPerMessage: 1,
+        smsCost: 1,
+        smsRemaining: 490,
+        recipients: [
+          {
+            customerId: clubCustomers[0].id,
+            fullName: clubCustomers[0].fullName,
+            phone: clubCustomers[0].phone,
+            message: 'علی رضایی عزیز، تولدت مبارک!',
+            lastVisitIso: null,
+            exclusionReason: null,
+          },
+          ...clubCustomers.slice(1).map(customer => ({
+            customerId: customer.id,
+            fullName: customer.fullName,
+            phone: customer.phone,
+            message: '',
+            lastVisitIso: null,
+            exclusionReason: 'تاریخ تولد ثبت نشده',
+          })),
+        ],
+      });
+    }
+
+    if (
+      path === '/api/club/automatic-sms/preview/winback' &&
+      req.method === 'POST'
+    ) {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 200, {
+        kind: 'winback',
+        totalCustomers: clubCustomers.length,
+        eligibleCount: (body.customerIds ?? []).length,
+        excludedCount: 0,
+        segmentsPerMessage: 1,
+        smsCost: (body.customerIds ?? []).length,
+        smsRemaining: 490,
+        recipients: (body.customerIds ?? []).map(id => {
+          const customer = clubCustomers.find(item => item.id === id);
+          return {
+            customerId: id,
+            fullName: customer?.fullName ?? 'مشتری',
+            phone: customer?.phone ?? '09120000000',
+            message: `${customer?.fullName ?? 'مشتری'} عزیز، دلمان تنگ شده`,
+            lastVisitIso: '2026-09-01',
+            exclusionReason: null,
+          };
+        }),
+      });
+    }
+
+    if (path === '/api/club/automatic-sms/winback' && req.method === 'POST') {
+      const body = await readBody(req);
+      events.push({ path, phase: 'body', body });
+      return send(res, 201, {
+        id: 'winback-1',
+        recipientCount: (body.customerIds ?? []).length,
+        skippedCount: 0,
+        scheduledOn: body.scheduledOn ?? '',
+      });
     }
 
     const withAdminFields = campaign => ({

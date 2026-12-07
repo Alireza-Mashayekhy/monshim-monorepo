@@ -91,7 +91,13 @@ function AlertDialogFooter({
     <div
       data-slot="alert-dialog-footer"
       className={cn(
-        '-mx-4 -mb-4 grid grid-cols-2 gap-2 rounded-b-xl border-t bg-muted/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end',
+        // ⚠️ `grid-cols-[repeat(2,minmax(0,1fr))]` عمداً `minmax(0,1fr)` دارد:
+        // با `grid-cols-2` ساده، ستون‌ها حداقلِ عرض محتوا را می‌گیرند و برچسب
+        // بلند دکمه (که `whitespace-nowrap` است) از کادر دیالوگ بیرون می‌زند
+        // و توسط `overflow-x-hidden` بریده می‌شود — همان باگ «متن از دکمه
+        // زده بیرون» در «ثبت قطعی آدرس اختصاصی». با `minmax(0,1fr)` ستون‌ها
+        // دقیقاً نصف عرض فوتر می‌شوند و دکمه اجازهٔ شکستن خط می‌گیرد.
+        '-mx-4 -mb-4 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 rounded-b-xl border-t bg-muted/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-[repeat(2,minmax(0,1fr))] sm:flex-row sm:justify-end',
         className,
       )}
       {...props}
@@ -158,7 +164,15 @@ function AlertDialogAction({
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
-        className={cn(className)}
+        // برچسب دکمهٔ تأیید می‌تواند بلند باشد («بله، ثبت کن؛ دیگر تغییر
+        // نمی‌دهم»). `Button` پایه `whitespace-nowrap` دارد و با آن متن از
+        // کادر بیرون می‌زد؛ اینجا اجازهٔ شکستن خط + `h-auto`/`min-h-9.5` می‌دهیم
+        // و `min-w-0` را روی خود دکمه و متن اعمال می‌کنیم تا داخل ستون گرید
+        // جمع شود. برای برچسب‌های کوتاه ظاهر دقیقاً همان قبلی می‌ماند.
+        className={cn(
+          'h-auto min-h-9.5 min-w-0 whitespace-normal! text-center leading-5 [&>span]:min-w-0 [&>span]:break-words',
+          className,
+        )}
         {...props}
       />
     </Button>
@@ -176,7 +190,7 @@ function AlertDialogCancel({
     <Button variant={variant} size={size} asChild>
       <AlertDialogPrimitive.Cancel
         data-slot="alert-dialog-cancel"
-        className={cn(className)}
+        className={cn('h-auto min-h-9.5 whitespace-normal!', className)}
         {...props}
       />
     </Button>

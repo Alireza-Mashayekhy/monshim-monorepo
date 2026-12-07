@@ -221,4 +221,35 @@ UNION ALL
 SELECT 'slot_holds (table — نگه‌داشتن موقت ساعت هنگام پرداخت آنلاین)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'slot_holds';
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'slot_holds'
+
+-- ----------------------------------------------------------------------------
+-- جدول‌های باشگاه مشتریان: هیچ‌کدام با فایل sql/ ساخته نمی‌شدند، پس در
+-- production (که synchronize خاموش است) فقط از طریق DataSeeder/Drawer با ۵۰۰
+-- یا ۵۰۳ می‌شکستند. نمونهٔ واقعی: GET /api/club/campaigns → ۵۰۳.
+-- اگر MISSING دیدید: sql/club-*.sql را اجرا کنید یا با
+-- ENABLE_SCHEMA_MUTATIONS=true یک‌بار سرویس را بالا بیاورید (گارد بوت می‌سازد).
+-- ----------------------------------------------------------------------------
+UNION ALL
+SELECT 'club_sms_campaigns (table — کمپین پیامک گروهی؛ نبودش ۵۰۳ می‌دهد)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_sms_campaigns'
+
+UNION ALL
+SELECT 'club_customers (table — مشتریان باشگاه)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_customers'
+
+UNION ALL
+SELECT 'customer_groups (table — گروه‌های مشتریان باشگاه)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_groups'
+
+UNION ALL
+SELECT 'club_automatic_sms_settings (table — پیامک خودکار باشگاه)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings';

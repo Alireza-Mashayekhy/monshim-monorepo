@@ -178,3 +178,100 @@ describe('management search', () => {
     );
   });
 });
+
+describe('management list — location row', () => {
+  /**
+   * ادمین باید در همان ردیف جدول هم شهر و هم استان را ببیند؛ شهر تنها برای
+   * تفکیک شهرهای هم‌نام کافی نیست. این تست تضمین می‌کند خروجی
+   * `findAllForAdminManagement` هر دو را برمی‌گرداند و وقتی پروفایل/استان
+   * ندارد، `null` می‌دهد (نه `undefined` که در JSON حذف شود).
+   */
+  const buildService = (users: unknown[]) => {
+    const qb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([users, users.length]),
+    };
+
+    return new BarberService(
+      { createQueryBuilder: () => qb } as never,
+      {} as never,
+      {} as never,
+    );
+  };
+
+  it('هم شهر و هم استان را برای هر ردیف برمی‌گرداند', async () => {
+    const service = buildService([
+      {
+        id: 7,
+        fullName: 'آرایشگر نمونه',
+        phone: '09120000001',
+        isActive: true,
+        roles: [Role.Barber],
+        services: [],
+        barberProfile: {
+          id: 'profile-7',
+          salonName: 'سالن نمونه',
+          province: { id: 5, name: 'تهران' },
+          city: { id: 42, name: 'تهران' },
+        },
+      },
+    ]);
+
+    const result = await service.findAllForAdminManagement({});
+
+    expect(result.data[0]).toMatchObject({
+      provinceName: 'تهران',
+      cityName: 'تهران',
+    });
+  });
+
+  it('برای ردیف بدون استان/شهر، null برمی‌گرداند نه undefined', async () => {
+    const service = buildService([
+      {
+        id: 8,
+        fullName: 'بدون پروفایل',
+        phone: '09120000002',
+        isActive: true,
+        roles: [Role.Barber],
+        services: [],
+        barberProfile: null,
+      },
+    ]);
+
+    const result = await service.findAllForAdminManagement({});
+
+    expect(result.data[0]).toHaveProperty('provinceName', null);
+    expect(result.data[0]).toHaveProperty('cityName', null);
+  });
+
+  it('استان و شهر مستقل‌اند (پروفایل با شهر ولی بدون استان)', async () => {
+    const service = buildService([
+      {
+        id: 9,
+        fullName: 'شهر بدون استان',
+        phone: '09120000003',
+        isActive: true,
+        roles: [Role.Barber],
+        services: [],
+        barberProfile: {
+          id: 'profile-9',
+          salonName: 'سالن',
+          province: null,
+          city: { id: 3, name: 'کرج' },
+        },
+      },
+    ]);
+
+    const result = await service.findAllForAdminManagement({});
+
+    expect(result.data[0]).toMatchObject({
+      provinceName: null,
+      cityName: 'کرج',
+    });
+  });
+});

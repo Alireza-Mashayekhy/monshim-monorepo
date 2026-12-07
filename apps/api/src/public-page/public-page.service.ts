@@ -45,11 +45,18 @@ import { UserSubscriptionService } from 'src/subscription/user-subscription.serv
 import { Brackets, In, IsNull, Repository, SelectQueryBuilder } from 'typeorm';
 
 import {
+  DiscountApplicableTo,
   DiscountTarget,
   PUBLIC_PAGE_DISCOUNT_BASE_PRICE_TOMANS,
   PublicPageActivationReason,
   REFERRAL_PUBLIC_PAGE_DISCOUNT_PERCENT,
 } from './constants';
+import {
+  assertDiscountPlansValid,
+  isPlanAllowedByDiscount,
+  normalizeApplicablePlanIds,
+  planMismatchMessage,
+} from './discount-plan-scope.util';
 import {
   assertDiscountDateRange,
   parseDiscountDate,
@@ -85,6 +92,9 @@ export interface PublicPageStatus {
   /**
    * اشتراک فعال «پروفایل اختصاصی» (دورهٔ رایگان، مهلت انتقالی یا پلن تمدید
    * پولی). تنها مسیر فعال‌سازی صفحه همین است.
+   *
+   * `endDate` پایان **همین** دوره است؛ برای تاریخ انقضای نمایشی (مجموع
+   * زنجیرهٔ تمدیدها) از `stackedEndDate` استفاده کنید.
    */
   subscription: PublicPageSubscriptionSummary | null;
   /**
@@ -432,20 +442,35 @@ export class PublicPageService implements OnModuleInit {
     ]);
     const slug = profile.slug?.trim() || null;
     const subscription = state.subscription;
+
+    /*
+     * «مجموع اعتبار» باید از زنجیرهٔ تمدیدها محاسبه شود، نه فقط ردیف جاری.
+     *
+     * هر خریدِ پلن روی اشتراک موجود یک ردیف تازه با `startDate = endDate`
+     * دورهٔ قبل می‌سازد (دیتابیس درست جمع می‌زند). اما `getCurrent` فقط ردیفی
+     * را می‌دهد که همین حالا فعال است؛ اگر فقط همان را خلاصه کنیم، کاربری که
+     * یک ماه از اشتراکش مانده و پلن سه‌ماهه خریده «۱ ماه» می‌بیند نه «۴ ماه».
+     * پس ردیف‌های هم‌نوع را می‌خوانیم و زنجیرهٔ پیوسته را جمع می‌زنیم.
+     *
+     * همین یک کوئری هم «آخرین اشتراک» را می‌دهد، پس در حالت غیرفعال هزینهٔ
+     * اضافه‌ای نسبت به قبل ندارد.
+     */
+    const allRows =
+      await this.userSubscriptionService.findPublicPageSubscriptionsForUsers([
+        profile.userId,
+      ]);
     const activeSummary = subscription
-      ? summarizePublicPageSubscriptions([subscription])
+      ? summarizePublicPageSubscriptions(
+          allRows.length > 0 ? allRows : [subscription],
+        )
       : null;
 
     // فقط وقتی اشتراک فعالی نیست دنبال آخرین رکورد می‌گردیم (در حالت عادی
-    // همان یک کوئری اصلی کافی است و داشبورد هزینهٔ اضافه نمی‌دهد). خروجی برای
-    // هر دو حالت همان شکل `PublicPageSubscriptionSummary` است.
+    // همان نتیجهٔ `allRows` بالا کافی است و داشبورد هزینهٔ اضافه نمی‌دهد).
+    // خروجی برای هر دو حالت همان شکل `PublicPageSubscriptionSummary` است.
     let lastSubscription: PublicPageStatus['lastSubscription'] = null;
     if (!activeSummary) {
-      const rows =
-        await this.userSubscriptionService.findPublicPageSubscriptionsForUsers([
-          profile.userId,
-        ]);
-      lastSubscription = summarizePublicPageSubscriptions(rows);
+      lastSubscription = summarizePublicPageSubscriptions(allRows);
     }
 
     return {
@@ -924,6 +949,27 @@ export class PublicPageService implements OnModuleInit {
     }
   }
 
+  /**
+   * خواندن پلن‌های انتخاب‌شده و اعتبارسنجی‌شان.
+   *
+   * `null` (یعنی «همهٔ پلن‌ها») بدون کوئری برمی‌گردد تا مسیر رایج هزینهٔ
+   * اضافی نده. اگر پلنی پیدا نشود یا نوعش با `applicableTo` نخواند،
+   * `assertDiscountPlansValid` خطای ۴۰۰ با پیام فارسی می‌دهد.
+   */
+  private async resolveApplicablePlanIds(
+    planIds: string[] | null,
+    applicableTo: DiscountApplicableTo,
+  ): Promise<string[] | null> {
+    if (planIds === null) return null;
+
+    const plans = await this.planRepo.find({
+      where: { id: In(planIds) },
+      select: { id: true, name: true, planType: true, isActive: true },
+    });
+
+    return assertDiscountPlansValid(planIds, plans, applicableTo);
+  }
+
   async createDiscountCode(dto: CreatePublicPageDiscountDto) {
     const code = this.normalizeDiscountCode(dto.code);
     await this.assertDiscountCodeIsFree(code);
@@ -931,11 +977,19 @@ export class PublicPageService implements OnModuleInit {
     const startsAt = parseDiscountDate(dto.startsAt ?? null, 'start');
     const expiresAt = parseDiscountDate(dto.expiresAt ?? null, 'end');
     assertDiscountDateRange(startsAt, expiresAt);
+
+    const applicableTo = dto.applicableTo ?? 'PUBLIC_PAGE';
+    const applicablePlanIds = await this.resolveApplicablePlanIds(
+      normalizeApplicablePlanIds(dto.applicablePlanIds),
+      applicableTo,
+    );
+
     const discount = this.discountRepo.create({
       code,
       percentOff: dto.percentOff,
       isActive: true,
-      applicableTo: dto.applicableTo ?? 'PUBLIC_PAGE',
+      applicableTo,
+      applicablePlanIds,
       maxTotalUses: dto.maxTotalUses ?? null,
       maxUsesPerUser: dto.maxUsesPerUser ?? null,
       usedCount: 0,
@@ -975,6 +1029,29 @@ export class PublicPageService implements OnModuleInit {
     if (dto.isActive !== undefined) discount.isActive = dto.isActive;
     if (dto.applicableTo !== undefined)
       discount.applicableTo = dto.applicableTo;
+
+    /*
+     * فهرست پلن‌ها باید با `applicableTo` **نهایی** بخواند؛ نه با مقدار
+     * قدیمی ردیف. اگر ادمین هم‌زمان کاربرد را عوض کند و پلن‌ها را بفرستد،
+     * اعتبارسنجی با کاربرد جدید انجام می‌شود — وگرنه کدی می‌شد که پلن
+     * پیامکی دارد ولی کاربردش «صفحهٔ اختصاصی» است.
+     */
+    if (dto.applicablePlanIds !== undefined) {
+      discount.applicablePlanIds = await this.resolveApplicablePlanIds(
+        normalizeApplicablePlanIds(dto.applicablePlanIds),
+        discount.applicableTo,
+      );
+    } else if (dto.applicableTo !== undefined) {
+      /*
+       * کاربرد عوض شده ولی فهرست پلن‌ها نه. اگر پلن‌های قبلی با کاربرد
+       * جدید سازگار نباشند، کد بی‌سر‌و‌صدا می‌شکند؛ پس دوباره اعتبارسنجی
+       * می‌کنیم. اگر تناقض داشت، ادمین باید صریحاً پلن‌ها را هم بفرستد.
+       */
+      discount.applicablePlanIds = await this.resolveApplicablePlanIds(
+        normalizeApplicablePlanIds(discount.applicablePlanIds),
+        discount.applicableTo,
+      );
+    }
     if (dto.maxTotalUses !== undefined)
       discount.maxTotalUses = dto.maxTotalUses;
     if (dto.maxUsesPerUser !== undefined)
@@ -1002,6 +1079,32 @@ export class PublicPageService implements OnModuleInit {
    * نمی‌آید. برای `SUBSCRIPTION` فقط پلن فعالِ پیامکی و برای `PUBLIC_PAGE`
    * فقط پلن فعالِ خرید صفحهٔ اختصاصی پذیرفته می‌شود.
    */
+  /**
+   * نام قابل‌نمایش پلن‌های مجاز کد — برای پیام خطای کاربر نهایی.
+   *
+   * فقط وقتی صدا زده می‌شود که کد مخصوص پلن دیگری باشد، پس هزینهٔ کوئری
+   * در مسیر موفق وجود ندارد. حداکثر سه نام نمایش داده می‌شود تا پیام
+   * با پانزده پلن، غیرقابل‌خواندن نشود.
+   */
+  private async describeDiscountPlanScope(
+    discount: PublicPageDiscount,
+  ): Promise<string | null> {
+    const ids = discount.applicablePlanIds;
+    if (!ids || ids.length === 0) return null;
+
+    const plans = await this.planRepo.find({
+      where: { id: In(ids) },
+      select: { id: true, name: true },
+    });
+    const names = ids
+      .map(id => plans.find(plan => plan.id === id)?.name)
+      .filter((name): name is string => Boolean(name));
+
+    if (names.length === 0) return null;
+    if (names.length <= 3) return names.join('، ');
+    return `${names.slice(0, 3).join('، ')} و ${names.length - 3} پلن دیگر`;
+  }
+
   private async findDiscountTargetPlan(
     target: DiscountTarget,
     planId: string,
@@ -1101,6 +1204,20 @@ export class PublicPageService implements OnModuleInit {
     );
     if (!plan) {
       throw new BadRequestException('پلن انتخاب‌شده معتبر نیست');
+    }
+
+    /*
+     * محدودیت پلن — آخرین چک و بعد از خواندن پلن، چون پیام خطا نام پلن را
+     * دارد و «این کد مخصوص پلن آغاز است» برای کاربر بسیار گویاتر از
+     * «کد معتبر نیست» است.
+     *
+     * ⚠️ عمداً **بعد** از چک‌های انقضا/سقف نیست و را در پرانتز: ترتیبشان
+     * مهم نیست چون همه ۴۰۰ برمی‌گردانند، ولی باید قطعاً قبل از محاسبهٔ
+     * مبلغ باشد تا هیچ مسیری با پلن نامجاز به محاسبه نرسد.
+     */
+    if (!isPlanAllowedByDiscount(discount.applicablePlanIds, plan.id)) {
+      const allowedPlanName = await this.describeDiscountPlanScope(discount);
+      throw new BadRequestException(planMismatchMessage(allowedPlanName));
     }
 
     const originalAmount = Math.round(Number(plan.price));

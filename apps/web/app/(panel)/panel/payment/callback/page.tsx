@@ -19,6 +19,11 @@ import { Suspense, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { revalidateMyPublicBarberPage } from '@/lib/actions/public-page';
 import { trackEventOnce } from '@/lib/analytics';
+import {
+  getPaymentDestination,
+  getPaymentPurposeLabel,
+  resolvePaymentPurpose,
+} from '@/lib/payment-result';
 import { formatPrice } from '@/lib/utils';
 import { publicPageKeys } from '@/services/features/public-page/hooks';
 import { subscriptionKeys } from '@/services/features/subscription/hooks';
@@ -37,8 +42,18 @@ function PaymentCallbackContent() {
   const trackId = searchParams.get('trackId');
   const refNumber = searchParams.get('refNumber');
   const amount = searchParams.get('amount');
-  const purpose = searchParams.get('purpose');
+  const rawPurpose = searchParams.get('purpose');
   const message = searchParams.get('message');
+
+  /**
+   * نوع پرداختِ مؤثر: مقدار معتبرِ `purpose` در URL، و اگر نبود حدس از مسیر.
+   *
+   * پیش از این `purpose` تنها منبع بود و در نبودش (ریدایرکت ناقص، لینک
+   * دستی، کش قدیمی) `switch` به `default` می‌افتاد؛ نتیجه اینکه آرایشگری که
+   * پکیج «صفحهٔ اختصاصی» خریده بود با دکمهٔ نتیجهٔ پرداخت به صفحهٔ اصلی پنل
+   * (نه `/dashboard/public-page`) می‌رفت.
+   */
+  const purpose = resolvePaymentPurpose(rawPurpose, '/panel/payment/callback');
 
   const nowFormatted = new Date().toLocaleDateString('fa-IR', {
     year: 'numeric',
@@ -48,52 +63,9 @@ function PaymentCallbackContent() {
     minute: '2-digit',
   });
 
-  const getPurposeLabel = () => {
-    switch (purpose) {
-      case 'SUBSCRIPTION':
-        return 'خرید اشتراک سالن زیبایی';
-      case 'BOOKING':
-        return 'رزرو آنلاین نوبت آرایشگاه';
-      case 'WALLET':
-        return 'شارژ آنلاین کیف پول';
-      case 'PUBLIC_PAGE':
-        return 'خرید صفحهٔ اختصاصی آرایشگاه';
-      default:
-        return 'پرداخت اینترنتی منشیم';
-    }
-  };
+  const getPurposeLabel = () => getPaymentPurposeLabel(purpose);
 
-  const getDestinationLink = () => {
-    switch (purpose) {
-      case 'SUBSCRIPTION':
-        return {
-          href: '/dashboard/subscription',
-          label: 'مشاهده اشتراک در داشبورد',
-        };
-      case 'BOOKING':
-        return {
-          href: '/panel/appointments',
-          label: 'مشاهده لیست نوبت‌های من',
-        };
-      case 'WALLET':
-        return {
-          href: '/dashboard/financial',
-          label: 'مشاهده موجودی کیف پول',
-        };
-      case 'PUBLIC_PAGE':
-        return {
-          href: '/dashboard/public-page',
-          label: 'مشاهده صفحهٔ اختصاصی در داشبورد',
-        };
-      default:
-        return {
-          href: '/panel/home',
-          label: 'بازگشت به صفحه اصلی',
-        };
-    }
-  };
-
-  const destination = getDestinationLink();
+  const destination = getPaymentDestination(purpose);
 
   // خرید موفقِ پکیج صفحهٔ عمومی: کشِ صفحهٔ `/provider/[id]` همان لحظه پاک شود تا
   // آرایشگر بعد از پرداخت، صفحهٔ فعال خودش را ببیند (و در sitemap بیاید).

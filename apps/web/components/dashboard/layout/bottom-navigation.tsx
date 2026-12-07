@@ -4,8 +4,10 @@ import { MoreHorizontal } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { usePendingBookingsCount } from '@/hooks/use-pending-bookings-count';
 import { cn } from '@/lib/utils';
 
+import PendingBadge from './pending-badge';
 import { bottomNavRoutes, isRouteActive, moreMenuRoutes } from './routes';
 
 interface Props {
@@ -15,6 +17,8 @@ interface Props {
 
 export default function BottomNavigation({ moreOpen, onMoreClick }: Props) {
   const pathname = usePathname();
+  /** بدج «در انتظار تایید» روی آیتم نوبت‌ها در نوار پایین. */
+  const { count: pendingCount } = usePendingBookingsCount();
 
   // «بیشتر» وقتی روشن است که منو باز باشد یا صفحهٔ فعلی یکی از آیتم‌های آن باشد.
   const moreActive =
@@ -42,7 +46,7 @@ export default function BottomNavigation({ moreOpen, onMoreClick }: Props) {
               >
                 <div
                   className={cn(
-                    'rounded-xl flex items-center justify-center transition-all',
+                    'relative rounded-xl flex items-center justify-center transition-all',
                     active ? 'bg-primary/10' : 'bg-transparent',
                   )}
                 >
@@ -51,6 +55,14 @@ export default function BottomNavigation({ moreOpen, onMoreClick }: Props) {
                     strokeWidth={active ? 2.4 : 2}
                     className={cn(active ? 'text-primary' : 'text-slate-400')}
                   />
+
+                  {item.href === '/dashboard/appointments' && (
+                    <PendingBadge
+                      count={pendingCount}
+                      size="sm"
+                      className="absolute -end-1 -top-1 ring-2 ring-white"
+                    />
+                  )}
                 </div>
 
                 <span

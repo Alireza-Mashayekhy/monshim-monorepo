@@ -894,6 +894,9 @@ export class BarberService implements OnModuleInit {
         fullName: user.fullName,
         phone: user.phone,
         salonName: user.barberProfile?.salonName ?? null,
+        // ادمین برای تفکیک شهرهای هم‌نام (مثلاً «شهرکرد» و «کردکوی» در
+        // استان‌های مختلف) به استان هم نیاز دارد؛ قبلاً فقط شهر برمی‌گشت.
+        provinceName: user.barberProfile?.province?.name ?? null,
         cityName: user.barberProfile?.city?.name ?? null,
         isApproved: Boolean(user.barberProfile?.isApproved),
         // `isActive` remains the management API's display toggle, not login.

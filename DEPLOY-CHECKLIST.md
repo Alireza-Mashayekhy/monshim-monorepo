@@ -53,8 +53,15 @@ mysql -u root -p -e "DROP DATABASE monshim_restore_test"
 mysql -u root -p <db_name> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۱۲ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
+۲۲ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
 مربوطه را اجرا کن، بعد deploy.
+
+> 🐞 **باگ واقعی که همین بررسی جلویش را می‌گیرد:** جدول
+> `club_sms_campaigns` در هیچ فایل `sql/`ی ساخته نمی‌شد و در production
+> (`synchronize` خاموش) نبود؛ نتیجه `GET /api/club/campaigns` → **۵۰۳**
+> «زیرساخت پایگاه داده برای این بخش آماده نیست». الان گارد بوت
+> `SmsCampaignSchemaService` هم آن را idempotent می‌سازد، اما چک بالا
+> زودتر و صریح‌تر خبر می‌دهد.
 
 > ⚠️ **مهم:** سرویس هنگام بوت `ALTER TABLE` می‌زند و اگر ستون
 > `is_publicly_visible` ساخته نشود، **کل سایت بالا نمی‌آید** (502).
