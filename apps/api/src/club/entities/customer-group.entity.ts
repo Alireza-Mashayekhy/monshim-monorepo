@@ -25,7 +25,16 @@ export class CustomerGroup {
   @Column({ length: 100 })
   name: string;
 
-  @Column({ default: false })
+  /**
+   * گروه پیش‌فرض («همه») که سیستم خودش می‌سازد و کاربر حذفش نمی‌کند.
+   *
+   * ⚠️ نام ستون صریح است تا با بقیهٔ ستون‌های snake_case این جدول
+   * (`created_at`، `barber_id`، ...) و فایل `sql/club-customers.sql` یکی
+   * باشد. در غیر این صورت TypeORM `isDefault` را می‌خواند ولی جدول ستون
+   * `is_default` دارد؛ نتیجه `ER_BAD_FIELD_ERROR` و ۵۰۳ در «مدیریت گروه‌ها»
+   * (و هر باز شدن باشگاه مشتریان، چون `ensureDefaultGroups` اجرا می‌شود).
+   */
+  @Column({ name: 'is_default', default: false })
   isDefault: boolean;
 
   @CreateDateColumn({ name: 'created_at' })

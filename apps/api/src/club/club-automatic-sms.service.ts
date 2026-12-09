@@ -353,14 +353,13 @@ export class ClubAutomaticSmsService {
       relations: { customer: true },
     });
 
-    const withBirthDate = customers.filter(
-      customer => customer.customer?.birthDate,
+    const withBirthDate = customers.filter(customer =>
+      Boolean(this.resolveBirthDate(customer)),
     );
     const birthdaysToday = withBirthDate.filter(customer => {
-      const date = customer.customer.birthDate;
+      const date = this.resolveBirthDate(customer);
       if (!date) return false;
-      const value = new Date(date);
-      return isSameAnniversary(value.getMonth() + 1, value.getDate(), today);
+      return isSameAnniversary(date.getMonth() + 1, date.getDate(), today);
     });
 
     const lastVisits = await this.lastVisitByCustomerId(
@@ -463,19 +462,37 @@ export class ClubAutomaticSmsService {
       );
     }
 
-    // سقف سهمیه: اگر برای امروز/آن روز کافی نیست، همین‌جا با پیام روشن رد شو.
-    await this.assertQuotaFor(
-      userId,
-      eligible.length,
-      input.message ?? settings.winbackMessage,
-    );
-
     const template = input.message?.trim() || settings.winbackMessage;
     assertTemplatePlaceholders('متن پیامک ترمیم', template, [
       'customerName',
       'salonName',
       'lastVisit',
     ] satisfies TemplatePlaceholder[]);
+
+    /*
+     * متن نهایی هر گیرنده را یک‌بار همین‌جا می‌سازیم و هم برای بررسی سهمیه
+     * و هم برای ذخیرهٔ ردیف استفاده می‌کنیم. اگر برای سهمیه از قالب خام
+     * استفاده می‌شد، `{{customerName}}` و `{{lastVisit}}` جای خودشان را
+     * با مقدار واقعی عوض می‌کردند و طول/تعداد سگمنت‌ها فرق می‌کرد — یعنی
+     * سهمیهٔ اعلام‌شده با سهمیهٔ مصرفی یکی نبود.
+     */
+    const messageByCustomerId = new Map(
+      eligible.map(customer => [
+        customer.id,
+        this.renderForCustomer({
+          template,
+          customerName: customer.fullName,
+          salonName: barber.salonName,
+          lastVisitIso: lastVisits.get(customer.customerId) ?? null,
+        }),
+      ]),
+    );
+
+    // سقف سهمیه: اگر برای امروز/آن روز کافی نیست، همین‌جا با پیام روشن رد شو.
+    await this.assertQuotaFor(
+      userId,
+      eligible.map(customer => messageByCustomerId.get(customer.id) ?? ''),
+    );
 
     /*
      * تاریخ + مشتری در کلید ضدتکرار می‌آید، نه `Date.now()`: این‌طور اگر
@@ -496,12 +513,7 @@ export class ClubAutomaticSmsService {
         }),
         customerName: customer.fullName,
         phone: customer.phone,
-        message: this.renderForCustomer({
-          template,
-          customerName: customer.fullName,
-          salonName: barber.salonName,
-          lastVisitIso: lastVisits.get(customer.customerId) ?? null,
-        }),
+        message: messageByCustomerId.get(customer.id) ?? '',
       }),
     );
 
@@ -653,15 +665,21 @@ export class ClubAutomaticSmsService {
     }
   }
 
-  /** بررسی سهمیه پیش از زمان‌بندی؛ پیام روشن به‌جای شکست در روز ارسال. */
-  private async assertQuotaFor(
-    userId: number,
-    recipientCount: number,
-    template: string,
-  ) {
+  /**
+   * بررسی سهمیه پیش از زمان‌بندی؛ پیام روشن به‌جای شکست در روز ارسال.
+   *
+   * `messages` متنِ **رندرشدهٔ** هر گیرنده است، نه قالب. قالب `{{customerName}}`
+   * دارد و طول متن نهایی به نام هر مشتری بستگی دارد؛ محاسبه با قالب، سهمیه را
+   * کم‌برآورد می‌کرد (مثلاً ۱ سگمنت در برابر ۲ سگمنت واقعی) و کاربر وقتی متوجه
+   * می‌شد که بخشی از پیامک‌ها به‌خاطر «اعتبار کافی نیست» ناموفق می‌رفتند.
+   */
+  private async assertQuotaFor(userId: number, messages: string[]) {
     const remaining = await this.safeQuota(userId);
     if (remaining === null) return; // سهمیه نامعلوم — بک‌اند در ارسال هم بررسی می‌کند
-    const cost = countSmsSegments(template) * recipientCount;
+    const cost = messages.reduce(
+      (total, message) => total + countSmsSegments(message),
+      0,
+    );
     if (remaining < cost) {
       throw new BadRequestException(
         `سهمیهٔ پیامک کافی نیست: ${cost} پیامک لازم است و ${remaining} باقی مانده`,
@@ -669,35 +687,36 @@ export class ClubAutomaticSmsService {
     }
   }
 
-  /** کسر سهمیهٔ گروهی برای ردیف‌های ارسال‌شده. */
+  /**
+   * کسر سهمیهٔ گروهی برای ردیف‌های ارسال‌شده.
+   *
+   * سگمنت‌های **هر ردیف جداگانه** جمع می‌شوند. نسخهٔ قبلی تعداد سگمنتِ
+   * اولین ردیفِ هر آرایشگر را در تعداد ردیف‌ها ضرب می‌کرد؛ چون متن هر
+   * ردیف نام و «آخرین مراجعهٔ» خودش را دارد و طول‌ها متفاوت‌اند، این کار
+   * اعتبار را کمتر از واقعیت کسر می‌کرد.
+   */
   private async deductForRows(rows: ClubAutomaticSmsLog[]) {
     if (rows.length === 0) return;
-    const byBarber = new Map<
-      string,
-      { userId: number; count: number; segments: number }
-    >();
+    const byBarber = new Map<string, { userId: number; segments: number }>();
     for (const row of rows) {
+      const segments = countSmsSegments(row.message);
       const existing = byBarber.get(row.barberId);
       if (existing) {
-        existing.count += 1;
+        existing.segments += segments;
         continue;
       }
       const barber = await this.barberRepo.findOne({
         where: { id: row.barberId },
       });
       if (!barber) continue;
-      byBarber.set(row.barberId, {
-        userId: barber.userId,
-        count: 1,
-        segments: countSmsSegments(row.message),
-      });
+      byBarber.set(row.barberId, { userId: barber.userId, segments });
     }
 
     for (const entry of byBarber.values()) {
       try {
         await this.userSubscriptionService.deductSms(
           entry.userId,
-          entry.count * entry.segments,
+          entry.segments,
         );
       } catch (error) {
         // کسر سهمیه پس از ارسال: شکستش پیامک رفته را برنمی‌گرداند،
@@ -980,6 +999,16 @@ export class ClubAutomaticSmsService {
     );
 
     let sent = 0;
+    /**
+     * سهمیهٔ مصرفی **به تفکیک هر گیرنده** جمع می‌شود.
+     *
+     * ⚠️ باگ واقعی: قبلاً بعد از حلقه `countSmsSegments(capped[0].message)`
+     * گرفته و در تعداد ارسال‌شده ضرب می‌شد. متن هر گیرنده نام خودش را دارد،
+     * پس طول پیامک‌ها یکی نیست و یک نام طولانی می‌تواند متن را از ۱ سگمنت
+     * به ۲ ببرد. نتیجه، هم کم‌کسر شدن اعتبار آرایشگر و هم گزارش نادرست در
+     * «پیش‌نمایش» بود. حالا دقیقاً همان چیزی کسر می‌شود که واقعاً رفت.
+     */
+    let billableSegments = 0;
     for (const recipient of capped) {
       const platformCustomerId = userIdByClubId.get(recipient.customerId);
       if (!platformCustomerId) continue;
@@ -1015,6 +1044,7 @@ export class ClubAutomaticSmsService {
           phone: recipient.phone,
         });
         await this.logRepo.update({ id: logRow.id }, { status: 'sent' });
+        billableSegments += countSmsSegments(recipient.message);
         sent += 1;
       } catch (error) {
         await this.logRepo.update(
@@ -1034,11 +1064,10 @@ export class ClubAutomaticSmsService {
     }
 
     if (sent > 0) {
-      const segments = countSmsSegments(capped[0]?.message ?? '');
       try {
         await this.userSubscriptionService.deductSms(
           barber.userId,
-          segments * sent,
+          billableSegments,
           `پیامک خودکار ${CLUB_AUTOMATIC_SMS_KIND_LABELS[kind]}`,
         );
       } catch (error) {
@@ -1053,6 +1082,28 @@ export class ClubAutomaticSmsService {
 
   /* ─────────────────────────  کمکی‌ها  ───────────────────────── */
 
+  /**
+   * تاریخ تولد مؤثر یک مشتری باشگاه.
+   *
+   * ترتیب عمدی است:
+   *  ۱. `club_customers.birth_date` — چیزی که خود آرایشگر در فرم مشتری
+   *     وارد کرده؛ معتبرترین منبع برای «باشگاه او».
+   *  ۲. `user.birthDate` — برای رکوردهایی که پیش از افزودن این ستون ثبت
+   *     شده‌اند و کاربرشان هنگام ثبت‌نام تاریخ تولد داده است. اگر فقط به
+   *     ستون باشگاه تکیه می‌کردیم، همهٔ تاریخ‌های موجود بی‌صدا نادیده
+   *     گرفته می‌شدند و تب «تولد» خالی به نظر می‌رسید.
+   */
+  private resolveBirthDate(customer: ClubCustomer): Date | null {
+    const raw = customer.birthDate ?? customer.customer?.birthDate ?? null;
+    if (!raw) return null;
+
+    // ستون `date` در MySQL رشتهٔ `YYYY-MM-DD` می‌دهد و در بعضی درایورها
+    // Date. `new Date('YYYY-MM-DD')` همان روز UTC را می‌دهد؛ برای مقایسهٔ
+    // ماه/روزِ میلادی همان چیزی است که می‌خواهیم.
+    const date = raw instanceof Date ? raw : new Date(raw);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
   private buildBirthdayRecipient(input: {
     customer: ClubCustomer;
     barber: BarberProfile;
@@ -1060,9 +1111,7 @@ export class ClubAutomaticSmsService {
     today: ReturnType<typeof tehranDateParts>;
   }): AutomaticSmsRecipientPreview {
     const { customer, barber, template, today } = input;
-    const birthDate = customer.customer?.birthDate
-      ? new Date(customer.customer.birthDate)
-      : null;
+    const birthDate = this.resolveBirthDate(customer);
 
     let exclusionReason: string | null = null;
     if (!birthDate || Number.isNaN(birthDate.getTime())) {

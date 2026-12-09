@@ -118,10 +118,25 @@
   `CREATE` شکست بخورد، فقط لاگ خطا ثبت می‌شود و سرویس بالا می‌آید؛ در آن حالت
   درخواست‌های این بخش به‌جای ۵۰۰ مبهم، ۵۰۳ با پیام «زیرساخت پایگاه داده آماده
   نیست» برمی‌گردانند.
-- جدول‌های باشگاه مشتریان (`club_sms_campaigns`، `club_customers`،
-  `customer_groups`) هم مثل `public_page_discounts` با گارد بوت ساخته می‌شوند
-  (`SmsCampaignSchemaService` و بقیه). **باگ واقعی:** `club_sms_campaigns` در
-  هیچ فایل `sql/`ی نبود و در production با `GET /api/club/campaigns` → ۵۰۳
-  می‌شکست. حالا یا `sql/club-sms-campaigns.sql` را دستی اجرا کنید، یا با
-  `ENABLE_SCHEMA_MUTATIONS=true` یک‌بار سرویس را بالا بیاورید تا گارد بسازد.
-  برای بررسی سریع: `sql/PRE-DEPLOY-CHECK.sql` هر سه جدول را گزارش می‌کند.
+- **مرکز پیامک باشگاه (هر سه تب: گروهی، تولد، ترمیم)`**
+`ClubSchemaService`هنگام بوت **همهٔ پنج جدول** باشگاه را با ترتیب درست
+(والد قبل از فرزند) و idempotent بررسی/می‌سازد:`customer_groups`→`club_customers`→`club_sms_campaigns`→`club_automatic_sms_settings`→`club_automatic_sms_logs`. اگر `ENABLE_SCHEMA_MUTATIONS=true`باشد و جدولی
+نباشد، از روی متادیتای entity ساخته می‌شود؛ پس deploy بدون اجرای دستی SQL هم
+بالا می‌آید. برای بررسی سریع:`sql/PRE-DEPLOY-CHECK.sql`.
+  - **باگ واقعی ۱ (۵۰۳ روی هر سه تب):** `club_customers` و `customer_groups`
+    هیچ گاردی نداشتند و `sql/club-customers.sql` هم با
+    `REFERENCES users (id)` نوشته شده بود؛ جدول واقعی `user` است (TypeORM نام
+    کلاس entity را می‌گذارد و هیچ naming strategy سراسری نداریم). MySQL کل
+    `CREATE TABLE` را با `ERROR 1824` رد می‌کرد، پس جدول‌ها **هرگز** ساخته
+    نمی‌شدند. حالا هر سه فایل SQL اصلاح شده‌اند (`club-customers.sql`،
+    `public-page.sql`، `user-national-code.sql`).
+  - **باگ واقعی ۲ (نام ستون):** `CustomerGroup.isDefault` و
+    `SmsCampaign.messageIds` بدون `name:` بودند، پس TypeORM ستون camelCase
+    می‌خواند و SQL ستون snake_case می‌ساخت → `ER_BAD_FIELD_ERROR` → ۵۰۳.
+    اکنون هر دو `name` صریح دارند و `ClubSchemaService` ستون قدیمی camelCase
+    نصب‌های موجود را **rename** می‌کند (داده حفظ می‌شود، نه ستون جدید).
+  - **باگ واقعی ۳ (تب تولد بی‌استفاده):** هیچ ستون تاریخ تولدی روی
+    `club_customers` نبود و تنها منبع `user.birthDate` بود که آرایشگر به آن
+    دسترسی ندارد. ستون `club_customers.birth_date` اضافه شد، در فرم مشتری
+    قابل ثبت/ویرایش است و preview/cron اول آن و بعد `user.birthDate` را
+    می‌خواند. برای ساخت دستی: `sql/club-customers-birth-date.sql`.

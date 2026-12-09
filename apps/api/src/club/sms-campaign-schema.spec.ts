@@ -68,6 +68,7 @@ describe('SmsCampaignSchemaService — گارد اسکیمای کمپین پیا
       table: 'club_sms_campaigns',
       created: true,
       addedColumns: [],
+      renamedColumns: [],
       warnings: [],
     });
 

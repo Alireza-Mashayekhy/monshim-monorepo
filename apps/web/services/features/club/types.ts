@@ -13,6 +13,11 @@ export interface ClubCustomer {
   groupId?: string | null;
   /** رابطهٔ گروه — بسته به پاسخ سرور ممکن است نباشد */
   group?: { id: string; name: string } | null;
+  /**
+   * تاریخ تولد میلادی (`YYYY-MM-DD`) — مبنای «پیامک تولد».
+   * رشته است (نه Date) تا هنگام نمایش به شمسی تبدیل شود؛ `null` یعنی ثبت نشده.
+   */
+  birthDate?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -28,6 +33,8 @@ export interface CreateClubCustomerDto {
   fullName: string;
   phone: string;
   groupId?: string | null;
+  /** تاریخ تولد میلادی `YYYY-MM-DD` — اختیاری، برای پیامک تولد */
+  birthDate?: string | null;
 }
 
 export interface UpdateClubCustomerDto {
@@ -36,6 +43,8 @@ export interface UpdateClubCustomerDto {
   phone?: string;
   /** مقدار null برای حذف گروه */
   groupId?: string | null;
+  /** تاریخ تولد میلادی `YYYY-MM-DD`؛ `null` تاریخ ثبت‌شده را پاک می‌کند */
+  birthDate?: string | null;
 }
 
 export interface CreateCustomerGroupDto {

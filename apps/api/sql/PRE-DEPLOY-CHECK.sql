@@ -252,4 +252,71 @@ UNION ALL
 SELECT 'club_automatic_sms_settings (table — پیامک خودکار باشگاه)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings';
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings'
+
+UNION ALL
+SELECT 'club_automatic_sms_logs (table — لاگ پیامک تولد/ترمیم)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_logs'
+
+-- ----------------------------------------------------------------------------
+-- ستون‌های حیاتی باشگاه مشتریان
+--
+-- دو دستهٔ جدا دارند و هر دو کل دراور «مرکز پیامک باشگاه» را از کار می‌انداختند:
+--  ۱. ستون‌هایی که نام entity با نام SQL فرق داشت `isDefault` در برابر
+--     `is_default` و `messageIds` در برابر `message_ids`. نتیجه ER_BAD_FIELD_ERROR
+--     و ۵۰۳ (زیرساخت پایگاه داده آماده نیست) روی هر سه تب.
+--  ۲. ستون `birth_date` که اصلاً وجود نداشت؛ بدونش تب «تولد» همیشه خالی است.
+--
+-- اگر MISMATCH دیدید: با ENABLE_SCHEMA_MUTATIONS=true یک‌بار سرویس را بالا
+-- بیاورید (ClubSchemaService ستون قدیمی را تغییر نام می‌دهد و ستون جامانده را
+-- اضافه می‌کند) یا sql/club-customers-birth-date.sql را اجرا کنید.
+-- ----------------------------------------------------------------------------
+UNION ALL
+SELECT 'customer_groups.is_default (ستون — نه isDefault؛ نام اشتباه = ۵۰۳)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_groups'
+  AND COLUMN_NAME = 'is_default'
+
+UNION ALL
+SELECT 'customer_groups.isDefault (ستون قدیمی camelCase — باید rename شود به is_default)',
+       IF(COUNT(*) = 0, 'OK', 'LEGACY')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_groups'
+  AND COLUMN_NAME = 'isDefault'
+
+UNION ALL
+SELECT 'club_sms_campaigns.message_ids (ستون — نه messageIds؛ نام اشتباه = ۵۰۳)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_sms_campaigns'
+  AND COLUMN_NAME = 'message_ids'
+
+UNION ALL
+SELECT 'club_sms_campaigns.messageIds (ستون قدیمی camelCase — باید rename شود به message_ids)',
+       IF(COUNT(*) = 0, 'OK', 'LEGACY')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_sms_campaigns'
+  AND COLUMN_NAME = 'messageIds'
+
+UNION ALL
+SELECT 'club_customers.birth_date (ستون — تاریخ تولد؛ بدونش تب «تولد» خالی است)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_customers'
+  AND COLUMN_NAME = 'birth_date'
+
+UNION ALL
+SELECT 'club_customers.fullName (ستون — نام کامل، نام entity با SQL یکی است)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_customers'
+  AND COLUMN_NAME = 'fullName'
+
+UNION ALL
+SELECT 'user (table — جدول کاربران؛ SQLهای قبلی اشتباهاً users می‌نوشتند)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user';

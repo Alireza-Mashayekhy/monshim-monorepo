@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import * as z from 'zod';
 
+import { BirthDatePicker } from '@/components/form/birth-date-picker';
 import FormProvider from '@/components/form/form-provider';
 import RHFInput from '@/components/form/rhf-input';
 import RHFPhoneInput from '@/components/form/rhf-phone-input';
@@ -25,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isoToJalali, jalaliToIso } from '@/lib/date-utils';
 import { normalizePhone, phoneSchema } from '@/lib/phone';
 import {
   useAddClubCustomer,
@@ -52,6 +54,12 @@ const schema = z.object({
   phone: phoneSchema,
   groupId: z.string(),
   newGroupName: z.string().optional(),
+  /**
+   * تاریخ تولد شمسی (`YYYY/MM/DD`) — همان قالبی که `BirthDatePicker`
+   * تولید می‌کند. عمداً در فرم شمسی است و فقط هنگام ارسال به میلادی
+   * تبدیل می‌شود: ورودی میلادی برای آرایشگر گیج‌کننده و منبع خطاست.
+   */
+  birthDate: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -75,6 +83,7 @@ export function CustomerDrawer({
       phone: '',
       groupId: NO_GROUP,
       newGroupName: '',
+      birthDate: '',
     },
   });
 
@@ -90,6 +99,8 @@ export function CustomerDrawer({
   const initialFullName = customer?.fullName ?? '';
   const initialPhone = customer?.phone ?? '';
   const initialGroupId = customer?.groupId || customer?.group?.id || NO_GROUP;
+  // سرور تاریخ تولد را میلادی (`YYYY-MM-DD`) می‌دهد؛ فرم شمسی است.
+  const initialBirthDate = isoToJalali(customer?.birthDate) || '';
 
   useEffect(() => {
     if (!open) return;
@@ -99,8 +110,9 @@ export function CustomerDrawer({
       phone: initialPhone,
       groupId: initialGroupId,
       newGroupName: '',
+      birthDate: initialBirthDate,
     });
-  }, [open, initialFullName, initialPhone, initialGroupId, reset]);
+  }, [open, initialFullName, initialPhone, initialGroupId, initialBirthDate, reset]);
 
   const handleCreateGroup = async () => {
     const value = newGroupName.trim();
@@ -116,10 +128,15 @@ export function CustomerDrawer({
   };
 
   const onSubmit = async (values: FormValues) => {
+    // `jalaliToIso('')` مقدار null می‌دهد؛ در حالت ویرایش یعنی «تاریخ را
+    // پاک کن» و در حالت افزودن یعنی «ثبت نشده».
+    const birthDate = jalaliToIso(values.birthDate) ?? null;
+
     const payload = {
       fullName: values.fullName,
       phone: normalizePhone(values.phone),
       groupId: values.groupId === NO_GROUP ? null : values.groupId,
+      birthDate,
     };
 
     try {
@@ -177,6 +194,20 @@ export function CustomerDrawer({
               جدید ارسال می‌شوند.
             </p>
           )}
+
+          {/*
+            تاریخ تولد — بدون این ورودی، تب «پیامک تولد» عملاً خالی
+            می‌ماند چون هیچ راهی برای ثبت آن وجود نداشت. اختیاری است تا
+            افزودن سریع مشتری کند نشود.
+          */}
+          <BirthDatePicker
+            name="birthDate"
+            label="تاریخ تولد (اختیاری — برای پیامک تولد)"
+          />
+          <p className="-mt-2 text-xs text-gray-500">
+            با ثبت تاریخ تولد، مشتری در تب «تولد» مرکز پیامک باشگاه قرار
+            می‌گیرد و هر سال در روز تولدش پیامک می‌گیرد.
+          </p>
 
           {/* انتخاب گروه */}
           <div className="space-y-2">
