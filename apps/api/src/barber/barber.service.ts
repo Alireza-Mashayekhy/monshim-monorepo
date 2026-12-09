@@ -55,6 +55,7 @@ import {
   ACTIVITY_TYPE_ERROR_MESSAGE,
   isActivityTypeValue,
 } from './activity-types';
+import { parseBarberSort } from './barber-sort';
 import { BarberManagementQueryDto } from './dto/barber-management-query.dto';
 import { ReviewBarberDto } from './dto/review-barber.dto';
 import { UpdateBarberDto } from './dto/update-barber.dto';
@@ -560,36 +561,108 @@ export class BarberService implements OnModuleInit {
       });
     }
 
-    // مرتب‌سازی
-    if (query.sort) {
-      const [field, order] = query.sort.split(':');
-      const direction = order?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
-      switch (field) {
+    /*
+     * ── مرتب‌سازی ──
+     *
+     * پیش‌فرض (وقتی کلاینت `sort` نمی‌فرستد): **امتیاز بالا اول، بعد
+     * قدیمی‌ترین پروفایل**. صفحهٔ `panel/home` هیچ `sort`ی نمی‌فرستد، پس
+     * همین مسیر است که ترتیب کارت‌های آن را تعیین می‌کند.
+     *
+     * ⚠️ پیش از این پیش‌فرض `user.id DESC` بود، یعنی «جدیدترین اول»؛
+     * کاربر انتظار دارد سالن‌های بهتر اول بیایند، نه تازه‌واردها.
+     *
+     * صفحهٔ `/panel/explore` همیشه `sort` صریح می‌فرستد (هیچ‌وقت این
+     * پیش‌فرض را نمی‌بیند)، ولی پارامتر ناشناخته هم به همین پیش‌فرض
+     * برمی‌گردد — نگاه کنید به `parseBarberSort`.
+     */
+    /*
+     * استثنای صف تأیید ادمین (`notApproved` = `GET /admin/barber`):
+     * مدیر در صفحهٔ «تایید آرایشگر» منتظر دیدن **تازه‌ترین درخواست‌ها** است،
+     * نه سالن‌های با امتیاز بالا — آرایشگر تازه‌وارد هنوز هیچ نظری ندارد و
+     * «امتیاز ۰» او را به انتهای صف پرتاب می‌کرد. پس برای این مسیر همان
+     * ترتیب قبلی (`user.id DESC`) دست‌نخورده می‌ماند.
+     *
+     * اگر مدیر `sort` صریح بفرستد، همان (مثل قبل) اعمال می‌شود.
+     */
+    const isAdminQueueDefault = Boolean(notApproved) && !query.sort?.trim();
+    const sortClauses = isAdminQueueDefault ? [] : parseBarberSort(query.sort);
+    // اولین بند با `orderBy` و بقیه با `addOrderBy` می‌نشینند.
+    let ordered = false;
+    if (isAdminQueueDefault) {
+      qb.orderBy('user.id', 'DESC');
+      ordered = true;
+    }
+    for (const clause of sortClauses) {
+      switch (clause.field) {
         case 'fullName':
-          qb.orderBy('user.fullName', direction);
+          qb[ordered ? 'addOrderBy' : 'orderBy'](
+            'user.fullName',
+            clause.order === 'asc' ? 'ASC' : 'DESC',
+          );
+          ordered = true;
           break;
         case 'salonName':
-          qb.orderBy('profile.salonName', direction);
+          qb[ordered ? 'addOrderBy' : 'orderBy'](
+            'profile.salonName',
+            clause.order === 'asc' ? 'ASC' : 'DESC',
+          );
+          ordered = true;
           break;
         case 'rating':
-          qb.orderBy('profile.rating', direction);
+          qb[ordered ? 'addOrderBy' : 'orderBy'](
+            'profile.rating',
+            clause.order === 'asc' ? 'ASC' : 'DESC',
+          );
+          ordered = true;
           break;
         case 'createdAt':
-          qb.orderBy('user.createdAt', direction);
+          /*
+           * «قدیمی‌ترین» را از `profile.createdAt` می‌خوانیم، نه
+           * `user.createdAt`: سنِ *پروفایل* ملاک است. کاربری که سال‌ها
+           * پیش ثبت‌نام کرده و دیروز سالن زده، نباید «قدیمی» حساب شود.
+           */
+          qb[ordered ? 'addOrderBy' : 'orderBy'](
+            'profile.createdAt',
+            clause.order === 'asc' ? 'ASC' : 'DESC',
+          );
+          ordered = true;
           break;
         case 'price':
-          qb.orderBy(minActiveServicePrice, direction).addOrderBy(
-            'user.id',
-            'DESC',
+          /*
+           * ⚠️ این‌جا نمی‌شود خودِ زیرکوئری را به `orderBy` داد: در حالت
+           * صفحه‌بندی (`skip`/`take`) تایپ‌اورم برای مرتب‌سازیِ صفحه‌بندی،
+           * رشتهٔ معیار را با «.» می‌شکند و `"("` را یک **نام مستعار**
+           * حساب می‌کند:
+           *
+           *   TypeORMError: "(SELECT MIN("priceService"" alias was not found.
+           *
+           * نتیجه‌اش یک ۵۰۰ روی گزینه‌های «ارزان‌ترین»/«گران‌ترین» صفحهٔ
+           * `/panel/explore` بود. راه‌حل: زیرکوئری را با نام مستعار در
+           * `SELECT` اضافه می‌کنیم و بر همان نام مرتب می‌کنیم.
+           */
+          qb.addSelect(minActiveServicePrice, 'minServicePrice');
+          qb[ordered ? 'addOrderBy' : 'orderBy'](
+            'minServicePrice',
+            clause.order === 'asc' ? 'ASC' : 'DESC',
           );
+          ordered = true;
           qb.setParameter('priceServiceActive', true);
           break;
-        default:
-          qb.orderBy('user.id', direction);
       }
-    } else {
-      qb.orderBy('user.id', 'DESC');
     }
+
+    /*
+     * معیارهای پایانی — عمداً بدون شرط، برای **همهٔ** ترتیب‌ها:
+     *
+     *  ۱. `profile.reviewCount DESC`: در امتیازِ مساوی، سالنِ با نظرات
+     *     بیشتر بالاتر می‌آید. یک نظر ۵ ستاره نباید سالنی با ۵۰ نظر
+     *     ۵ ستاره را رد کند.
+     *  ۲. `profile.id ASC`: کلید یکتای پایانی تا ترتیب قطعی و تکرارپذیر
+     *     باشد. بدون آن، صفحه‌بندی می‌تواند رکوردی را جا بیندازد یا دوبار
+     *     نشان دهد (MySQL در ترتیبِ مساوی هیچ تضمینی نمی‌دهد).
+     */
+    qb.addOrderBy('profile.reviewCount', 'DESC');
+    qb.addOrderBy('profile.id', 'ASC');
 
     const { skip, take } = getPagination(page, limit);
     qb.skip(skip).take(take);
