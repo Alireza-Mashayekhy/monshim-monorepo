@@ -575,6 +575,43 @@ maybeDescribe('ClubSMS — مرکز پیامک باشگاه (real SQL)', () => {
       ).toBe(true);
     });
 
+    it('بازهٔ «حداقل بی‌خبری» هر عدد ۰ تا ۳۶۵ را می‌پذیرد (مثلاً ۱۴ روز)', async () => {
+      /*
+       * باگ واقعی: رابط کاربری فقط گزینه‌های ثابت ۳۰/۴۵/۶۰/۹۰/۱۲۰/۱۸۰/۳۶۵
+       * داشت. سرور از ابتدا هر عددی را می‌پذیرفت، ولی تستی این را قفل
+       * نکرده بود، پس کسی متوجه نشد که «۱۰ روز» یا «۱۴ روز» از پنل ممکن نیست.
+       */
+      for (const days of [0, 10, 14, 21, 45, 365]) {
+        const saved = await automaticSmsService.updateSettings(barberUser.id, {
+          winbackMinDays: days,
+        });
+        expect(saved.winbackMinDays).toBe(days);
+      }
+
+      // و مقدار باید از دیتابیس هم درست برگردد (نه فقط از حافظه)
+      const reread = await automaticSmsService.getSettings(barberUser.id);
+      expect(reread.winbackMinDays).toBe(365);
+
+      // بازگرداندن به پیش‌فرض برای تست‌های بعدی
+      await automaticSmsService.updateSettings(barberUser.id, {
+        winbackMinDays: 60,
+      });
+    });
+
+    it('مقدار خارج از بازه با پیام روشن رد می‌شود', async () => {
+      await expect(
+        automaticSmsService.updateSettings(barberUser.id, {
+          winbackMinDays: 366,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      await expect(
+        automaticSmsService.updateSettings(barberUser.id, {
+          winbackMinDays: -1,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('تنظیمات تولد ذخیره و خوانده می‌شود (هر فیلد مستقل)', async () => {
       const saved = await automaticSmsService.updateSettings(barberUser.id, {
         birthdayEnabled: true,

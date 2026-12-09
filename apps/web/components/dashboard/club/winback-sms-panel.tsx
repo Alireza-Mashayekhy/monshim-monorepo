@@ -43,6 +43,14 @@ import {
   maxScheduledIso,
   tehranTodayIso,
 } from '@/services/features/sms-campaigns/winback-date';
+import {
+  describeWinbackMinDays,
+  parseWinbackMinDays,
+  WINBACK_MIN_DAYS_DEFAULT,
+  WINBACK_MIN_DAYS_MAX,
+  WINBACK_MIN_DAYS_PRESETS,
+  winbackMinDaysChanged,
+} from '@/services/features/sms-campaigns/winback-min-days';
 
 const MAX_RECIPIENTS = 100;
 
@@ -67,7 +75,15 @@ export function WinbackSmsPanel() {
 
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [minDays, setMinDays] = useState<number | null>(null);
+  /*
+   * مقدار فیلد «حداقل بی‌خبری».
+   *
+   * به‌صورت رشته نگه داشته می‌شود، نه عدد: کاربر وسط تایپ «۱» و «۱۴» یک
+   * حالت میانی دارد و اگر همان لحظه به عدد تبدیل می‌شد، فیلد جلوی تایپ
+   * بیشتر را می‌گرفت یا با فاصلهٔ عجیب به‌روز می‌شد. `null` یعنی «کاربر
+   * دست نزده» و از تنظیمات ذخیره‌شده پر می‌شود.
+   */
+  const [minDaysInput, setMinDaysInput] = useState<string | null>(null);
   const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [scheduledOn, setScheduledOn] = useState<string>('');
 
@@ -82,7 +98,29 @@ export function WinbackSmsPanel() {
   const todayIso = useMemo(() => tehranTodayIso(), []);
   const dateCeiling = useMemo(() => maxScheduledIso(todayIso), [todayIso]);
 
-  const effectiveMinDays = minDays ?? settings.data?.winbackMinDays ?? 60;
+  const savedMinDays =
+    settings.data?.winbackMinDays ?? WINBACK_MIN_DAYS_DEFAULT;
+  /*
+   * ورودی «۱۰» یا خالی؛ اگر خالی باشد مقدار ذخیره‌شده نمایش داده می‌شود تا
+   * کاربر همیشه ببیند پیامک با چه بازه‌ای می‌رود.
+   */
+  const minDaysValue = minDaysInput ?? String(savedMinDays);
+  const parsedMinDays = parseWinbackMinDays(minDaysValue);
+  const effectiveMinDays = parsedMinDays ?? savedMinDays;
+
+  /*
+   * «خالی» و «نامعتبر» دو چیز متفاوت‌اند:
+   *  • خالی: کاربر هنوز چیزی ننوشته — خطا نیست (مقدار قبلی اعمال می‌شود).
+   *  • نامعتبر: مقداری هست که به عدد تبدیل نمی‌شود — این خطاست.
+   *
+   * نسخهٔ اول این شرط، رشتهٔ خالی را هم «نامعتبر» حساب می‌کرد و همان لحظه
+   * که کاربر فیلد را پاک می‌کرد، پیام قرمز نشان می‌داد؛ در حالی که پاک‌کردن
+   * یک حالت میانی طبیعی هنگام تایپ دوبارهٔ عدد است.
+   */
+  const minDaysIsEmpty = minDaysValue.trim() === '';
+  const minDaysIsInvalid =
+    minDaysInput !== null && !minDaysIsEmpty && parsedMinDays === null;
+  const minDaysDirty = winbackMinDaysChanged(parsedMinDays, savedMinDays);
   const effectiveMessage =
     draftMessage ?? settings.data?.winbackMessage ?? '';
 
@@ -235,29 +273,117 @@ export function WinbackSmsPanel() {
               <UserCheck size={12} />
               حداقل بی‌خبری
             </span>
-            <select
-              value={effectiveMinDays}
-              onChange={event => setMinDays(Number(event.target.value))}
-              className="mt-1 w-full bg-transparent text-sm font-bold text-gray-900 outline-none"
-              aria-label="حداقل روزهای نیامدن"
-              data-testid="winback-min-days"
-            >
-              {[30, 45, 60, 90, 120, 180, 365].map(days => (
-                <option key={days} value={days}>
-                  {days.toLocaleString('fa-IR')} روز
-                </option>
-              ))}
-            </select>
+
+            {/*
+              فیلد عددی، نه فهرست ثابت.
+              قبلاً یک `<select>` با گزینه‌های ۳۰/۴۵/۶۰/۹۰/۱۲۰/۱۸۰/۳۶۵ بود؛
+              آرایشگری که «۱۰ روز» یا «۱۴ روز» می‌خواست هیچ راهی نداشت،
+              در حالی که سرور هر عدد `0..365` را می‌پذیرفت.
+            */}
+            <div className="mt-1 flex items-center gap-1">
+              <Input
+                type="text"
+                inputMode="numeric"
+                value={minDaysValue}
+                onChange={event =>
+                  setMinDaysInput(
+                    event.target.value
+                      // ارقام فارسی/عربی همان لحظه به انگلیسی تبدیل می‌شوند
+                      // تا کیبورد فارسی کاربر باعث مقدار نامعتبر نشود.
+                      .replace(/[۰-۹٠-٩]/g, digit =>
+                        String(digit.charCodeAt(0) & 0xf),
+                      )
+                      .replace(/[^0-9]/g, ''),
+                  )
+                }
+                onBlur={() => {
+                  /*
+                   * خالی یا نامعتبر → برگشت به مقدار ذخیره‌شده.
+                   *
+                   * چرا `null` و نه صفر؟ صفر یعنی «بدون شرط — برای همه
+                   * پیامک بفرست» که دقیقاً برعکس مقصود کاربری است که فیلد
+                   * را خالی کرده. با `null`، فیلد دوباره از تنظیمات سرور
+                   * پر می‌شود و پایین صفحه هم توضیح «مقدار قبلی می‌ماند».
+                   */
+                  if (minDaysInput !== null && parsedMinDays === null) {
+                    setMinDaysInput(null);
+                  }
+                }}
+                className="h-8 px-1.5 text-sm font-bold tabular-nums"
+                aria-label="حداقل روزهای نیامدن"
+                aria-invalid={minDaysIsInvalid}
+                maxLength={3}
+                data-testid="winback-min-days"
+              />
+              <span className="shrink-0 text-xs text-gray-500">روز</span>
+            </div>
           </label>
         </div>
 
-        {effectiveMinDays !== (settings.data?.winbackMinDays ?? 60) && (
+        {/*
+          میان‌برهای سریع — زیر فیلد، تا کاربر لازم نباشد برای دامنه‌های
+          رایج عدد تایپ کند. مقدارِ برابر با ذخیره‌شده برجسته است.
+        */}
+        <div className="flex flex-wrap gap-1">
+          {WINBACK_MIN_DAYS_PRESETS.map(days => {
+            const active = effectiveMinDays === days;
+            return (
+              <button
+                key={days}
+                type="button"
+                onClick={() => setMinDaysInput(String(days))}
+                className={
+                  active
+                    ? 'rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground'
+                    : 'rounded-full border border-primary/30 bg-white px-2.5 py-1 text-[11px] font-medium text-primary-700 hover:bg-primary-2'
+                }
+                aria-pressed={active}
+                data-testid={`winback-min-days-preset-${days}`}
+              >
+                {days.toLocaleString('fa-IR')} روز
+              </button>
+            );
+          })}
+        </div>
+
+        {/* توضیح انسانی: دقیقاً چه کسی پیامک می‌گیرد */}
+        <p
+          className="text-[11px] leading-5 text-muted-foreground"
+          data-testid="winback-min-days-hint"
+        >
+          {minDaysIsEmpty ? (
+            <span className="ms-1">
+              (عدد را خالی بگذارید = مقدار قبلی می‌ماند)
+            </span>
+          ) : (
+            describeWinbackMinDays(effectiveMinDays)
+          )}
+          {minDaysIsInvalid ? (
+            <span className="ms-1 text-destructive">
+              (یک عدد بین ۰ تا {WINBACK_MIN_DAYS_MAX.toLocaleString('fa-IR')}{' '}
+              وارد کنید)
+            </span>
+          ) : null}
+        </p>
+
+        {minDaysDirty && (
           <Button
             size="sm"
             variant="outline"
             className="w-full"
-            onClick={() => update.mutate({ winbackMinDays: effectiveMinDays })}
-            disabled={update.isPending}
+            onClick={() => {
+              if (parsedMinDays === null) return;
+              update.mutate(
+                { winbackMinDays: parsedMinDays },
+                {
+                  // پس از ذخیره، ورودی به حالت «پیرو سرور» برمی‌گردد تا
+                  // اگر سرور مقدار را نرمال کرد، همان دیده شود.
+                  onSuccess: () => setMinDaysInput(null),
+                },
+              );
+            }}
+            disabled={update.isPending || parsedMinDays === null}
+            data-testid="save-winback-min-days"
           >
             ذخیرهٔ بازهٔ {effectiveMinDays.toLocaleString('fa-IR')} روزه
           </Button>
