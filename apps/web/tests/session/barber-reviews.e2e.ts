@@ -42,6 +42,51 @@ test('approved reviews remain in SSR HTML', async ({ request }) => {
   expect(await response.text()).toContain('نظر تایید شده مشتری');
 });
 
+/*
+ * ── نام واقعی نویسندهٔ نظر ──
+ * پیش از این صفحهٔ رزرو همیشه «کاربر منشیم» می‌نوشت و معلوم نبود نظر
+ * از طرف کیست. نام ثبت‌نام‌شده باید همان‌جا دیده شود.
+ */
+test('public booking page shows the real reviewer name, not «کاربر منشیم»', async ({
+  request,
+}) => {
+  await configure({ reviewAuthorName: 'سارا کریمی' });
+  const response = await request.get(
+    'http://127.0.0.1:43100/provider/salon-test',
+  );
+
+  const html = await response.text();
+  expect(html).toContain('سارا کریمی');
+  expect(html).not.toContain('کاربر منشیم');
+});
+
+test('when the reviewer name is missing the page falls back to «مشتری»', async ({
+  request,
+}) => {
+  await configure({ reviewAuthorName: '' });
+  const response = await request.get(
+    'http://127.0.0.1:43100/provider/salon-test',
+  );
+
+  const html = await response.text();
+  // برچسب پیش‌فرض صادقانه است و ادعای نام نمی‌کند.
+  expect(html).toContain('مشتری');
+  expect(html).not.toContain('کاربر منشیم');
+});
+
+test('a placeholder name from the server is never shown as a real name', async ({
+  request,
+}) => {
+  await configure({ reviewAuthorName: 'کاربر ۱۲' });
+  const response = await request.get(
+    'http://127.0.0.1:43100/provider/salon-test',
+  );
+
+  const html = await response.text();
+  expect(html).not.toContain('کاربر ۱۲');
+  expect(html).not.toContain('کاربر منشیم');
+});
+
 test('guest logs in and an eligible user immediately opens and submits the review', async ({
   page,
 }) => {

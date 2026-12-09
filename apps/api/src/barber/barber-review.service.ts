@@ -196,9 +196,19 @@ export class BarberReviewService implements OnModuleInit {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
 
+    /*
+     * ⚠️ `leftJoin` + `addSelect` عمداً جای `leftJoinAndSelect` را گرفته است.
+     *
+     * ستون `password` در `User` با `select: false` علامت نخورده، پس
+     * `leftJoinAndSelect` تمام ستون‌های کاربر — از جمله هش رمز، کد ملی و
+     * ایمیل — را از دیتابیس می‌کشد. این‌جا فقط مسیر **عمومی** است و به
+     * نام و شناسهٔ عددی نیاز دارد؛ هر ستون اضافه، سطح حمله و پهنای باند
+     * بی‌دلیل است. (همین استدلال در `ClubService.listCustomers` هم هست.)
+     */
     const qb = this.reviewRepo
       .createQueryBuilder('review')
-      .leftJoinAndSelect('review.customer', 'customer')
+      .leftJoin('review.customer', 'customer')
+      .addSelect(['customer.id', 'customer.fullName'])
       .where('review.barberId = :barberId', { barberId: profile.id })
       .andWhere('review.status = :status', {
         status: BarberReviewStatus.APPROVED,
@@ -420,14 +430,36 @@ export class BarberReviewService implements OnModuleInit {
     }
   }
 
-  // Public review output deliberately omits account identifiers and moderation
-  // fields; the public endpoint only serves approved reviews.
+  /**
+   * خروجی عمومی یک نظر تاییدشده (صفحهٔ رزرو آرایشگر + نوار نظرات).
+   *
+   * فقط نظرات تاییدشده و فقط فیلدهای عمومی: فیلدهای مدیریتی (`adminNote`،
+   * `status`، `reviewedAt`) بیرون نمی‌روند.
+   *
+   * ⚠️ پیش از این `customer` اصلاً برگردانده نمی‌شد و رابط کاربری به‌ناچار
+   * «کاربر منشیم» نشان می‌داد — یعنی هیچ‌کس نمی‌فهمید نظر از طرف کیست.
+   * حالا نام واقعیِ ثبت‌نام برمی‌گردد، ولی **فقط همین دو فیلد**: نام و
+   * شناسهٔ عددی. شمارهٔ موبایل، کد ملی، ایمیل، هش رمز و بقیهٔ ستون‌های
+   * `User` در این مسیر عمومی بیرون نمی‌روند.
+   *
+   * نام ممکن است خالی باشد (کاربران قدیمی‌تر یا رکوردهایی که از باشگاه
+   * ساخته شده‌اند). این‌جا خالی را «کاربر منشیم» نمی‌کنیم؛ تصمیمِ نمایش
+   * دست رابط کاربری می‌ماند تا لایهٔ API ادعای نام نکند.
+   */
   private sanitizePublic(review: BarberReview) {
+    const customerName = review.customer?.fullName?.trim();
+
     return {
       id: review.id,
       rating: review.rating,
       comment: review.comment,
       createdAt: review.createdAt,
+      customer: customerName
+        ? {
+            id: review.customer?.id,
+            fullName: customerName,
+          }
+        : undefined,
     };
   }
 

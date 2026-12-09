@@ -430,8 +430,35 @@ http
     }
     if (path === '/api/barber/73/reviews') {
       if (options.reviewScenario) {
+        /*
+         * `customer.fullName` عمداً یک **نام واقعی** است، نه «کاربر منشیم».
+         * رابط کاربری باید همین نام را نشان دهد (خواستهٔ کاربر)؛ اگر
+         * روزی دوباره برچسب ثابت برگردد، تست e2e می‌شکند.
+         *
+         * `reviewAuthorName` از تنظیمات تست قابل تغییر است تا حالتِ نام
+         * خالی/جانشین هم آزموده شود.
+         */
+        const authorName =
+          options.reviewAuthorName ?? 'سارا کریمی';
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ status: 200, data: [{ id: 'approved-review', rating: 5, comment: 'نظر تایید شده مشتری', status: 'approved', createdAt: '2025-01-01T00:00:00Z', customer: { fullName: 'مشتری نمونه' } }], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } }));
+        return res.end(
+          JSON.stringify({
+            status: 200,
+            data: [
+              {
+                id: 'approved-review',
+                rating: 5,
+                comment: 'نظر تایید شده مشتری',
+                status: 'approved',
+                createdAt: '2025-01-01T00:00:00Z',
+                customer: authorName
+                  ? { id: 22, fullName: authorName }
+                  : undefined,
+              },
+            ],
+            pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+          }),
+        );
       }
       return send(res, 200, []);
     }

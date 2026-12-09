@@ -3,6 +3,10 @@ import type { CSSProperties } from 'react';
 
 import { toPersianDigits } from '@/lib/utils';
 import type { ApiListResponse } from '@/services/api/types';
+import {
+  resolveReviewAuthorName,
+  reviewAuthorInitial,
+} from '@/services/features/barber/review-author';
 import type { BarberReview } from '@/services/features/barber/types';
 
 function cleanSingleLineComment(comment?: string | null): string {
@@ -17,8 +21,12 @@ function ReviewTickerChip({
   review: BarberReview;
   ariaHidden?: boolean;
 }) {
-  const authorName = review.customer?.fullName?.trim() || 'کاربر منشیم';
-  const initial = authorName.charAt(0);
+  /*
+   * نام واقعیِ کسی که نظر را ثبت کرده — نه برچسب ثابت «کاربر منشیم».
+   * منطقِ حالت‌های خالی/جانشین در `review-author` تست شده است.
+   */
+  const authorName = resolveReviewAuthorName(review.customer?.fullName);
+  const initial = reviewAuthorInitial(review.customer?.fullName);
   const score = toPersianDigits(Number(review.rating || 5).toFixed(1));
   const text = cleanSingleLineComment(review.comment);
 
