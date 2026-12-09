@@ -610,13 +610,52 @@ http
     }
 
     // ── ارسال گروهی پیامک باشگاه مشتریان (کمپین) ──
-    const clubCustomers = [
-      { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: null },
-      { id: '22222222-2222-4222-8222-222222222222', fullName: 'مریم احمدی', phone: '09352222222', groupId: null },
-      { id: '33333333-3333-4333-8333-333333333333', fullName: 'سارا کریمی', phone: '09193333333', groupId: null },
-      { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: null },
-      { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: null },
+    /*
+     * گروه‌های باشگاه — همان‌هایی که آرایشگر در «باشگاه مشتریان» می‌سازد.
+     * `customersCount` عمداً با واقعیت لیست هم‌خوان است، چون رابط کاربری
+     * گروه خالی را غیرقابل‌انتخاب نشان می‌دهد و بر همان شمارنده تکیه می‌کند.
+     */
+    const GROUP_LOYAL = 'g-1111-4111-8111-loyal';
+    const GROUP_NEW = 'g-2222-4222-8222-new';
+    const GROUP_EMPTY = 'g-3333-4333-8333-empty';
+    // گروه بزرگ‌تر از سقف ۱۰۰ — برای تست هشدار «جا نشد».
+    const GROUP_BIG = 'g-4444-4444-8444-big';
+
+    const clubGroups = [
+      { id: GROUP_LOYAL, name: 'مشتریان وفادار', customersCount: 3, isDefault: true },
+      { id: GROUP_NEW, name: 'تازه‌واردها', customersCount: 2, isDefault: false },
+      { id: GROUP_EMPTY, name: 'گروه بدون عضو', customersCount: 0, isDefault: false },
+      { id: GROUP_BIG, name: 'گروه بزرگ', customersCount: 150, isDefault: false },
     ];
+
+    /*
+     * ۱۵۰ عضو مصنوعی برای گروه بزرگ. عمداً `customersCount` سرور (۱۵۰) با
+     * تعداد واقعی لیست هم‌خوان است تا تستِ هشدار «جا نشد» هم شمارنده‌ها را
+     * بیازماید و هم رفتار صفحه‌بندی را.
+     */
+    const bigGroupMembers = Array.from({ length: 150 }, (_, index) => {
+      const serial = String(index + 1).padStart(4, '0');
+      return {
+        id: `big-0000-4000-8000-${serial}`,
+        fullName: `عضو شماره ${index + 1}`,
+        phone: `0912000${serial}`,
+        groupId: GROUP_BIG,
+      };
+    });
+
+    const baseClubCustomers = [
+      { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: GROUP_LOYAL },
+      { id: '22222222-2222-4222-8222-222222222222', fullName: 'مریم احمدی', phone: '09352222222', groupId: GROUP_LOYAL },
+      { id: '33333333-3333-4333-8333-333333333333', fullName: 'سارا کریمی', phone: '09193333333', groupId: GROUP_LOYAL },
+      { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: GROUP_NEW },
+      { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: GROUP_NEW },
+    ];
+
+    const clubCustomers = [...baseClubCustomers, ...bigGroupMembers];
+
+    if (path === '/api/club/groups' && req.method === 'GET') {
+      return send(res, 200, clubGroups);
+    }
 
     // ── پلن‌های قابل هدف‌گیری در کد تخفیف (پنل ادمین) ──
     if (
@@ -632,17 +671,36 @@ http
       );
       events.push({ path, phase: 'query', query });
       const search = (query.search ?? '').trim();
-      const filtered = search
-        ? clubCustomers.filter(
-            customer =>
-              customer.fullName.includes(search) ||
-              customer.phone.includes(search),
-          )
-        : clubCustomers;
+      const groupId = query.groupId ?? '';
+
+      /*
+       * فیلتر گروه و جستجو با هم اعمال می‌شوند — دقیقاً مثل بک‌اند واقعی
+       * (`ClubService.listCustomers` هم `groupId` و هم `search` را می‌زند).
+       * اگر یکی را جا می‌گذاشتیم، تستِ «انتخاب گروه» با فیلتری که واقعاً
+       * اعمال نمی‌شود سبز می‌شد — یعنی تست بی‌ارزش.
+       */
+      let filtered = clubCustomers;
+      if (groupId) {
+        filtered = filtered.filter(customer => customer.groupId === groupId);
+      }
+      if (search) {
+        filtered = filtered.filter(
+          customer =>
+            customer.fullName.includes(search) ||
+            customer.phone.includes(search),
+        );
+      }
       const limit = Number(query.limit ?? 10);
       const page = Number(query.page ?? 1);
+      /*
+       * برش صفحه مثل بک‌اند واقعی (`getPagination` + `skip/take`).
+       * برای گروه ۱۵۰ نفره، ۱۰۰ رکورد در پاسخ می‌آید ولی `total` باید ۱۵۰
+       * بماند — همان چیزی که UI برای هشدار «۵۰ نفر جا نشد» لازم دارد. اگر
+       * این‌جا `data` را برش نمی‌دادیم، تست بی‌ارزش سبز می‌شد.
+       */
+      const start = (page - 1) * limit;
       return send(res, 200, {
-        data: filtered,
+        data: filtered.slice(start, start + limit),
         pagination: {
           page,
           limit,

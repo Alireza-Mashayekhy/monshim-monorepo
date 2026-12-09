@@ -2,12 +2,14 @@
 
 import {
   Cake,
+  CheckCheck,
   Loader2,
   MessageSquare,
   Plus,
   Search,
   Send,
   Sparkles,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -25,14 +27,32 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useDebounce } from '@/hooks/use-debounce';
-import { useClubCustomers } from '@/services/features/club/hooks';
+import {
+  useClubCustomers,
+  useClubGroups,
+} from '@/services/features/club/hooks';
+import type { ClubGroup } from '@/services/features/club/types';
 import {
   useCreateSmsCampaign,
   useSmsCampaigns,
 } from '@/services/features/sms-campaigns/hooks';
+import {
+  addGroupMembers,
+  describeGroupSelection,
+  GroupSelectionResult,
+  isGroupSelectable,
+  replaceWithGroupMembers,
+} from '@/services/features/sms-campaigns/recipient-groups';
 import {
   countSmsSegments,
   SMS_CAMPAIGN_MAX_MESSAGE_LENGTH,
@@ -97,6 +117,92 @@ export function SmsCampaignsDrawer({
     [customersData],
   );
 
+  /*
+   * ── انتخاب گیرنده بر اساس گروه ──
+   *
+   * گروه‌هایی که آرایشگر در «باشگاه مشتریان» ساخته است. عمداً از همان
+   * endpoint استفاده می‌شود (`GET /club/groups` که `customersCount` هم
+   * می‌دهد) تا تعریف گروه دو جا نگه‌داری نشود.
+   */
+  const { data: groups, isLoading: groupsLoading } = useClubGroups(open);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
+  const [groupFeedback, setGroupFeedback] = useState<{
+    message: string;
+    hasWarning: boolean;
+  } | null>(null);
+
+  /*
+   * اعضای گروه انتخاب‌شده.
+   *
+   * ⚠️ چرا یک درخواست جداگانه با `groupId` و نه فیلتر کردن `customers`؟
+   * لیست بالای صفحه ممکن است با جستجو محدود شده باشد؛ اگر اعضا را از همان
+   * لیست می‌گرفتیم، انتخاب گروه بی‌سروصدا فقط بخشی از گروه را اضافه می‌کرد
+   * (دقیقاً باگی که کاربر نمی‌فهمد چرا «به همه نرفت»). این درخواست مستقل
+   * از جستجو است و سقف ۱۰۰ هم در آن اعمال می‌شود.
+   */
+  const { data: groupMembersData, isFetching: groupMembersLoading } =
+    useClubCustomers(
+      {
+        groupId: selectedGroupId || undefined,
+        limit: SMS_CAMPAIGN_MAX_RECIPIENTS,
+      },
+      { enabled: open && Boolean(selectedGroupId) },
+    );
+
+  const selectedGroup = useMemo(
+    () => (groups ?? []).find(group => group.id === selectedGroupId) ?? null,
+    [groups, selectedGroupId],
+  );
+
+  /**
+   * اعمال انتخاب گروه.
+   *
+   * `mode`:
+   *  • `add`     → به انتخاب‌های فعلی اضافه می‌کند (پیش‌فرض)
+   *  • `replace` → انتخاب فعلی را با اعضای گروه عوض می‌کند
+   */
+  const applyGroupSelection = (mode: 'add' | 'replace') => {
+    const members = groupMembersData?.data ?? [];
+    if (!selectedGroup || members.length === 0) return;
+
+    /*
+     * ⚠️ `total` از سرور، نه `members.length`. اعضا با `limit=100` گرفته
+     * می‌شوند؛ برای گروه ۱۵۰ نفره فقط ۱۰۰ نفر برمی‌گردد. اگر تعداد واقعی
+     * را ندهیم، `overflowCount` صفر می‌شود و آرایشگر فکر می‌کند به همهٔ
+     * گروه پیامک رفته — همان سکوتِ گران. `pagination.total` تعداد واقعی
+     * اعضای گروه است.
+     */
+    const groupTotal =
+      groupMembersData?.pagination?.total ??
+      selectedGroup.customersCount ??
+      members.length;
+
+    const result: GroupSelectionResult =
+      mode === 'replace'
+        ? replaceWithGroupMembers(
+            members.map(member => member.id),
+            SMS_CAMPAIGN_MAX_RECIPIENTS,
+            groupTotal,
+          )
+        : addGroupMembers(
+            selectedIds,
+            members.map(member => member.id),
+            SMS_CAMPAIGN_MAX_RECIPIENTS,
+            groupTotal,
+          );
+
+    setSelectedIds(new Set(result.selectedIds));
+
+    const message = describeGroupSelection(
+      selectedGroup,
+      result,
+      members.length,
+    );
+    setGroupFeedback(
+      message ? { message, hasWarning: result.hasWarning } : null,
+    );
+  };
+
   const createCampaign = useCreateSmsCampaign();
 
   /*
@@ -155,19 +261,44 @@ export function SmsCampaignsDrawer({
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
 
+  /**
+   * تیک «انتخاب همهٔ نمایش‌داده‌شده‌ها».
+   *
+   * ⚠️ پیش از این وقتی سقف ۱۰۰ پر می‌شد، حلقه بی‌صدا `break` می‌کرد و
+   * کاربر فکر می‌کرد همه انتخاب شده‌اند. حالا تعداد جاافتاده گزارش می‌شود —
+   * دقیقاً همان قراردادی که برای انتخاب گروه گذاشتیم.
+   */
   const toggleSelectAllVisible = () => {
-    setSelectedIds(previous => {
-      const next = new Set(previous);
-      if (allVisibleSelected) {
+    if (allVisibleSelected) {
+      setSelectedIds(previous => {
+        const next = new Set(previous);
         for (const id of visibleIds) next.delete(id);
-      } else {
-        for (const id of visibleIds) {
-          if (next.size >= SMS_CAMPAIGN_MAX_RECIPIENTS) break;
-          next.add(id);
-        }
-      }
-      return next;
-    });
+        return next;
+      });
+      setGroupFeedback(null);
+      return;
+    }
+
+    const result = addGroupMembers(
+      selectedIds,
+      visibleIds,
+      SMS_CAMPAIGN_MAX_RECIPIENTS,
+    );
+    setSelectedIds(new Set(result.selectedIds));
+    /*
+     * متن با گروه فرق دارد: این‌جا کاربر گروهی را انتخاب نکرده، پس جملهٔ
+     * «N عضو گروه انتخاب شد» بی‌معنی است. خودِ «N نفر جا نشد» گفته می‌شود.
+     */
+    setGroupFeedback(
+      result.overflowCount > 0
+        ? {
+            message:
+              `فقط ${SMS_CAMPAIGN_MAX_RECIPIENTS.toLocaleString('fa-IR')} گیرنده قابل انتخاب است؛ ` +
+              `${result.overflowCount.toLocaleString('fa-IR')} نفر جا نشد.`,
+            hasWarning: true,
+          }
+        : null,
+    );
   };
 
   const trimmedMessage = message.trim();
@@ -198,6 +329,14 @@ export function SmsCampaignsDrawer({
           setMessage('');
           setSelectedIds(new Set());
           setSearch('');
+          /*
+           * حالت گروه هم پاک می‌شود. بدون این، بار بعد که دراور باز شود
+           * گروه قبلی هنوز انتخاب‌شده است و بازخورد «۲ عضو انتخاب شد» از
+           * کمپین ثبت‌شدهٔ قبلی روی صفحه می‌ماند — کاربر فکر می‌کند همان
+           * گیرندگان برای کمپین تازه انتخاب شده‌اند.
+           */
+          setSelectedGroupId('');
+          setGroupFeedback(null);
         },
       },
     );
@@ -206,6 +345,13 @@ export function SmsCampaignsDrawer({
   const resetAndClose = (nextOpen: boolean) => {
     if (!nextOpen) {
       setView('list');
+      /*
+       * حالت گروه با بستن دراور پاک می‌شود تا انتخاب و بازخوردِ یک جلسه
+       * به جلسهٔ بعد سرریز نکند. `selectedIds` عمداً پاک نمی‌شود:
+       * بستنِ ناخواسته (مثلاً لمس بیرون) نباید انتخاب کاربر را از بین ببرد.
+       */
+      setSelectedGroupId('');
+      setGroupFeedback(null);
     }
     onOpenChange(nextOpen);
   };
@@ -280,6 +426,21 @@ export function SmsCampaignsDrawer({
               segments={segments}
               overCap={overCap}
               quota={quota}
+              groups={groups ?? []}
+              groupsLoading={groupsLoading}
+              selectedGroupId={selectedGroupId}
+              onSelectGroup={value => {
+                setSelectedGroupId(value);
+                setGroupFeedback(null);
+              }}
+              groupMemberCount={(groupMembersData?.data ?? []).length}
+              groupMembersLoading={groupMembersLoading}
+              onApplyGroup={applyGroupSelection}
+              onClearSelection={() => {
+                setSelectedIds(new Set());
+                setGroupFeedback(null);
+              }}
+              groupFeedback={groupFeedback}
             />
           )}
         </div>
@@ -459,6 +620,15 @@ function ComposeView({
   segments,
   overCap,
   quota,
+  groups,
+  groupsLoading,
+  selectedGroupId,
+  onSelectGroup,
+  groupMemberCount,
+  groupMembersLoading,
+  onApplyGroup,
+  onClearSelection,
+  groupFeedback,
 }: {
   customers: { id: string; fullName: string; phone: string }[];
   isLoading: boolean;
@@ -473,6 +643,15 @@ function ComposeView({
   segments: number;
   overCap: boolean;
   quota: { resolved: boolean; hasPlan: boolean; remaining: number };
+  groups: ClubGroup[];
+  groupsLoading: boolean;
+  selectedGroupId: string;
+  onSelectGroup: (value: string) => void;
+  groupMemberCount: number;
+  groupMembersLoading: boolean;
+  onApplyGroup: (mode: 'add' | 'replace') => void;
+  onClearSelection: () => void;
+  groupFeedback: { message: string; hasWarning: boolean } | null;
 }) {
   return (
     <div className="space-y-4 pb-2">
@@ -499,6 +678,130 @@ function ComposeView({
             انتخاب همهٔ نمایش‌داده‌شده‌ها
           </label>
         </div>
+
+        {/*
+          ── انتخاب گروه ──
+          آرایشگر گروه‌هایی را که در «باشگاه مشتریان» ساخته، همان‌جا
+          می‌بیند و با یک کلیک همهٔ اعضایش را انتخاب می‌کند. پیش از این
+          باید نفر‌به‌نفر تیک می‌زد — برای گروه ۵۰ نفره عملاً غیرقابل‌استفاده.
+
+          اعداد کنار هر گروه از `customersCount` سرور می‌آید (نه از شمارش
+          لیست فعلی، که با سقف ۱۰۰ و فیلتر جستجو ناقص می‌شد).
+        */}
+        <div className="rounded-xl border border-primary/20 bg-primary-2/30 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+              <Users size={13} className="text-primary-600" />
+              انتخاب از گروه
+            </span>
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={onClearSelection}
+                className="text-[11px] font-medium text-gray-500 hover:text-rose-600 hover:underline"
+                data-testid="clear-recipients"
+              >
+                پاک کردن انتخاب‌ها
+              </button>
+            )}
+          </div>
+
+          <div className="flex gap-1.5">
+            <Select value={selectedGroupId} onValueChange={onSelectGroup}>
+              <SelectTrigger
+                className="h-9 flex-1 bg-white"
+                aria-label="انتخاب گروه مشتریان"
+                data-testid="recipient-group-select"
+              >
+                <SelectValue
+                  placeholder={
+                    groupsLoading
+                      ? 'در حال بارگذاری گروه‌ها...'
+                      : groups.length === 0
+                        ? 'هنوز گروهی نساخته‌اید'
+                        : 'یک گروه انتخاب کنید'
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {groups.map(group => {
+                  const selectable = isGroupSelectable(group);
+                  return (
+                    <SelectItem
+                      key={group.id}
+                      value={group.id}
+                      // گروه خالی نمایش داده می‌شود ولی انتخاب نمی‌شود؛
+                      // حذفش باعث می‌شد کاربر فکر کند گروهش گم شده.
+                      disabled={!selectable}
+                      data-testid={`recipient-group-option-${group.id}`}
+                    >
+                      {group.name}
+                      <span className="ms-1.5 text-[11px] text-muted-foreground">
+                        （{(group.customersCount ?? 0).toLocaleString('fa-IR')}{' '}
+                        نفر）
+                      </span>
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {selectedGroupId && (
+            <div className="flex gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 flex-1 text-xs"
+                onClick={() => onApplyGroup('add')}
+                disabled={groupMembersLoading || groupMemberCount === 0}
+                data-testid="add-group-members"
+              >
+                {groupMembersLoading ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <>
+                    <UserPlus size={13} />
+                    افزودن به انتخاب‌ها
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 flex-1 text-xs"
+                onClick={() => onApplyGroup('replace')}
+                disabled={groupMembersLoading || groupMemberCount === 0}
+                data-testid="replace-with-group"
+              >
+                <CheckCheck size={13} />
+                فقط این گروه
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/*
+          بازخورد انتخاب گیرندگان — هم برای گروه و هم برای «انتخاب همه».
+          عمداً بیرون از کادر گروه است تا پیام سقفِ «انتخاب همه» داخل
+          کادری با عنوان «انتخاب از گروه» ظاهر نشود و کاربر را گمراه نکند.
+        */}
+        {groupFeedback && (
+          <p
+            className={
+              groupFeedback.hasWarning
+                ? 'text-[11px] leading-5 text-amber-700'
+                : 'text-[11px] leading-5 text-emerald-700'
+            }
+            role="status"
+            data-status={groupFeedback.hasWarning ? 'warning' : 'success'}
+            data-testid="group-feedback"
+          >
+            {groupFeedback.message}
+          </p>
+        )}
 
         <div className="relative">
           <Search
