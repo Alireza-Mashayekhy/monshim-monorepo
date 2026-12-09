@@ -9,10 +9,16 @@ interface Props {
   value: string;
   icon: LucideIcon;
   sub?: string;
-  action?: {
-    label: string;
-    href: string;
-  };
+  /**
+   * دکمهٔ عمل گوشهٔ کارت.
+   *
+   * یا `href` (لینک به صفحهٔ دیگر) یا `onClick` (باز کردن دراور در همان
+   * صفحه). وجودِ هر دو در یک آبجکت بی‌معناست، پس `never` گذاشته شده تا
+   * تایپ‌اسکریپت جلوی اشتباه را بگیرد.
+   */
+  action?:
+    | { label: string; href: string; onClick?: never }
+    | { label: string; onClick: () => void; href?: never };
   className?: string;
 }
 
@@ -44,15 +50,29 @@ export default function StatCard({
             {sub}
           </span>
 
-          {action && (
-            <Link
-              href={action.href}
-              className="text-[11px] font-black text-primary whitespace-nowrap inline-flex items-center gap-0.5 hover:underline"
-            >
-              {action.label}
-              <ArrowUpLeft size={12} />
-            </Link>
-          )}
+          {action &&
+            (action.href ? (
+              <Link
+                href={action.href}
+                className="text-[11px] font-black text-primary whitespace-nowrap inline-flex items-center gap-0.5 hover:underline"
+              >
+                {action.label}
+                <ArrowUpLeft size={12} />
+              </Link>
+            ) : (
+              /*
+               * دکمه (نه لینک) برای باز کردن دراور. `type="button"` تا اگر
+               * روزی این کارت داخل فرم رفت، ارسال ناخواسته رخ ندهد.
+               */
+              <button
+                type="button"
+                onClick={action.onClick}
+                className="text-[11px] font-black text-primary whitespace-nowrap inline-flex items-center gap-0.5 hover:underline"
+              >
+                {action.label}
+                <ArrowUpLeft size={12} />
+              </button>
+            ))}
         </div>
       )}
     </AppCard>

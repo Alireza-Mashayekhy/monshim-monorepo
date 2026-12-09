@@ -148,6 +148,24 @@ export const getBarberReviews = async (
   return data;
 };
 
+/**
+ * نظرهای خودِ آرایشگر (دراور داشبورد).
+ *
+ * چرا نه `getBarberReviews`؟ آن مسیر عمومی است و ۴۰۴ می‌دهد اگر پروفایل
+ * هنوز عمومی/تایید نشده باشد؛ آرایشگر در داشبورد خودش نباید پیام خطا
+ * ببیند. این مسیر شناسهٔ آرایشگر را از نشست می‌گیرد.
+ */
+export const getOwnBarberReviews = async (params?: {
+  page?: number;
+  limit?: number;
+}) => {
+  const { data } = await api.get<ApiListResponse<BarberReview>>(
+    endpoints.barber.ownReviews,
+    { params },
+  );
+  return data;
+};
+
 export const getMyBarberReview = async (barberId: number | string) => {
   const { data } = await api.get<ApiSingleResponse<MyBarberReviewInfo>>(
     endpoints.barber.myReview(barberId),

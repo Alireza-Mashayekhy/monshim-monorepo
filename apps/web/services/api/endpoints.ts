@@ -37,6 +37,8 @@ export const endpoints = {
     updateWorkHours: '/barber/profile/work-hours',
     referralCode: '/barber/profile/referral-code',
     reviews: (id: number | string) => `/barber/${id}/reviews`,
+    /** نظرهای خودِ آرایشگر برای داشبورد — شناسه از نشست، نه از آدرس. */
+    ownReviews: '/barber/reviews/own',
     myReview: (id: number | string) => `/barber/${id}/reviews/my`,
     myReviews: '/barber-reviews/my',
     admin: {

@@ -232,6 +232,81 @@ export class BarberReviewService implements OnModuleInit {
   }
 
   // =========================================================
+  // LIST OWN REVIEWS (برای دراور «نظرها» در داشبورد آرایشگر)
+  // =========================================================
+  /**
+   * نظرهای تاییدشدهٔ آرایشگری که **خودش** لاگین کرده است.
+   *
+   * چرا از `listApprovedForBarber` استفاده نمی‌کنیم؟ آن مسیر عمومی است و
+   * قبل از هر چیز پرچم‌های `isApproved` و `isPubliclyVisible` را چک می‌کند.
+   * نتیجه: آرایشگری که پروفایلش هنوز تایید یا عمومی نشده، در داشبورد خودش
+   * عدد امتیاز را می‌دید (از منبع دیگری) ولی با باز کردن دراور
+   * «آرایشگاه یافت نشد» می‌گرفت. این‌جا صاحب‌حساب مستقیم از روی
+   * `req.user.id` پیدا می‌شود؛ هیچ شناسه‌ای از بیرون پذیرفته نمی‌شود، پس
+   * نمی‌شود با آن نظرهای آرایشگر دیگری را خواند.
+   *
+   * فقط نظرهای `APPROVED` برگردانده می‌شوند — همان چیزی که مشتریها روی
+   * صفحهٔ عمومی می‌بینند. نظرهای `pending`/`rejected` عمداً این‌جا نیستند
+   * تا داشبورد با صفحهٔ عمومی ناهم‌خوان نشود.
+   */
+  async listOwnReviews(ownerUserId: number, query: QueryDto) {
+    const profile = await this.profileRepo.findOne({
+      where: { userId: ownerUserId },
+    });
+
+    /*
+     * پروفایل نداشتن برای کاربر عادی طبیعی است (نه خطا): داشبورد برای هر
+     * کاربرِ لاگین‌شده رندر می‌شود. به‌جای ۴۰۴، لیست خالی می‌دهیم تا
+     * دراور حالت «هنوز نظری ندارید» را نشان دهد، نه پیام خطا.
+     */
+    if (!profile) {
+      /*
+       * `totalPages: 1` عمدی است (نه ۰): مسیر عادی هم برای صفر نتیجه
+       * `Math.ceil(0/limit) = 0` می‌داد و دراور با «صفحهٔ ۱ از ۰» رندر
+       * می‌شد. یک صفحهٔ خالی، صفحه‌بندیِ بی‌معنا نشان نمی‌دهد.
+       */
+      return {
+        data: [],
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 10,
+          total: 0,
+          totalPages: 1,
+        },
+      };
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+
+    // همان محدودسازی ستون‌ها به نام و شناسه — نه هش رمز و کد ملی.
+    const qb = this.reviewRepo
+      .createQueryBuilder('review')
+      .leftJoin('review.customer', 'customer')
+      .addSelect(['customer.id', 'customer.fullName'])
+      .where('review.barberId = :barberId', { barberId: profile.id })
+      .andWhere('review.status = :status', {
+        status: BarberReviewStatus.APPROVED,
+      })
+      .orderBy('review.createdAt', 'DESC');
+
+    const { skip, take } = getPagination(page, limit);
+    qb.skip(skip).take(take);
+
+    const [data, total] = await qb.getManyAndCount();
+
+    return {
+      data: data.map(review => this.sanitizePublic(review)),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  // =========================================================
   // MY REVIEW + ELIGIBILITY (برای صفحه آرایشگر)
   // =========================================================
   async getMyReviewForBarber(

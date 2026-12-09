@@ -428,6 +428,65 @@ http
     ) {
       return send(res, 200, options.reviewScenario ? { ...barber, rating: 5, reviewCount: 1 } : barber);
     }
+    /*
+     * نظرهای خودِ آرایشگر برای دراور داشبورد.
+     *
+     * سناریو از `ownReviews` خوانده می‌شود تا تست بتواند حالت‌های «چند
+     * نظره»، «صفر نظر» و «خطا» را بسازد. صفحه‌بندی هم واقعی است تا
+     * دکمه‌های بعدی/قبلی با دادهٔ واقعی آزموده شوند.
+     */
+    if (path === '/api/barber/reviews/own' && req.method === 'GET') {
+      const query = Object.fromEntries(
+        new URL(req.url, `http://127.0.0.1:${port}`).searchParams,
+      );
+      events.push({ path, phase: 'query', query });
+
+      if (options.ownReviewsStatus) {
+        return send(res, options.ownReviewsStatus, {
+          message: 'stub error',
+        });
+      }
+
+      const all = options.ownReviews ?? [
+        {
+          id: 'own-r1',
+          rating: 5,
+          comment: 'خیلی راضی بودم، دقت و برخورد عالی.',
+          createdAt: '2026-02-01T10:00:00Z',
+          customer: { id: 22, fullName: 'سارا کریمی' },
+        },
+        {
+          id: 'own-r2',
+          rating: 3,
+          comment: null,
+          createdAt: '2026-01-20T10:00:00Z',
+          customer: { id: 23, fullName: 'مریم احمدی' },
+        },
+        {
+          id: 'own-r3',
+          rating: 4,
+          comment: 'قیمت مناسب بود.',
+          createdAt: '2026-01-05T10:00:00Z',
+          // نام خالی → رابط کاربری باید «مشتری» نشان دهد، نه «کاربر منشیم».
+          customer: { id: 24, fullName: '' },
+        },
+      ];
+
+      const limit = Number(query.limit ?? 10);
+      const page = Number(query.page ?? 1);
+      const start = (page - 1) * limit;
+
+      return send(res, 200, {
+        data: all.slice(start, start + limit),
+        pagination: {
+          page,
+          limit,
+          total: all.length,
+          totalPages: Math.max(1, Math.ceil(all.length / limit)),
+        },
+      });
+    }
+
     if (path === '/api/barber/73/reviews') {
       if (options.reviewScenario) {
         /*
