@@ -18,6 +18,46 @@ FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
   AND COLUMN_NAME = 'starts_at'
 
+-- ستون‌هایی که نبودشان *همهٔ* ای‌پی‌آی‌های کد تخفیف را ۵۰۳ می‌کند
+UNION ALL
+SELECT 'public_page_discounts.applicable_to (کاربرد کد تخفیف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'applicable_to'
+
+UNION ALL
+SELECT 'public_page_discounts.applicable_plan_ids (محدودکردن کد به پلن)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'applicable_plan_ids'
+
+UNION ALL
+SELECT 'discount_usages.purpose (کاربرد مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_usages'
+  AND COLUMN_NAME = 'purpose'
+
+UNION ALL
+SELECT 'discount_usages.payment_id (کلید idempotency مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_usages'
+  AND COLUMN_NAME = 'payment_id'
+
+-- ⚠️ ریشهٔ دیگر ۵۰۳ کد تخفیف: هر سه مسیر (لیست کدها در پنل، انتخاب پلن،
+-- و quote) به `subscription_plans.plan_type` نیاز دارند. این ستون فقط با
+-- `sql/public-page-subscription.sql` اضافه می‌شود و گارد بوت هم تازه اضافه
+-- شده؛ چک دستی زودتر و صریح‌تر خبر می‌دهد.
+UNION ALL
+SELECT 'subscription_plans.plan_type (الزامی برای کد تخفیف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription_plans'
+  AND COLUMN_NAME = 'plan_type'
+
 UNION ALL
 SELECT 'user_subscriptions.status reserved (اجرای migration پیش از deploy)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')

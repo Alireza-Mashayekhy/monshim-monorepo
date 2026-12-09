@@ -16,6 +16,15 @@ CREATE TABLE IF NOT EXISTS public_page_discounts (
   -- کاربرد کد: فقط صفحهٔ اختصاصی (پیش‌فرض رفتار کدهای قدیمی) / فقط اشتراک
   -- پیامکی / هر دو
   applicable_to VARCHAR(20) NOT NULL DEFAULT 'PUBLIC_PAGE',
+  -- محدودکردن کد به پلن‌های مشخص — فهرست JSON شناسهٔ پلن‌ها.
+  -- NULL یا '[]' یعنی «همهٔ پلن‌های آن کاربرد».
+  --
+  -- ⚠️ این ستون قبلاً در این فایل نبود و فقط با migration جداگانه
+  -- (`public-page-discount-plan-scope.sql`) اضافه می‌شد. نتیجه: کسی که
+  -- «طبق مستندات» فقط همین فایل را اجرا می‌کرد، جدولی بدون این ستون
+  -- داشت و هر ای‌پی‌آی کد تخفیف با `ER_BAD_FIELD_ERROR` → **۵۰۳** شکست
+  -- می‌خورد. حالا این فایل به‌تنهایی اسکیمای کامل و هم‌تراز entity می‌دهد.
+  applicable_plan_ids JSON NULL,
   -- سقف کل استفاده‌های موفق (NULL = نامحدود)
   max_total_uses INT UNSIGNED NULL DEFAULT NULL,
   -- سقف استفادهٔ هر کاربر (NULL = نامحدود)

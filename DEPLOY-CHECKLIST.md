@@ -53,8 +53,22 @@ mysql -u root -p -e "DROP DATABASE monshim_restore_test"
 mysql -u root -p <db_name> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۴۳ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
+۴۸ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
 مربوطه را اجرا کن، بعد deploy.
+
+> 🐞 **باگ واقعی دوم — ۵۰۳ روی همهٔ ای‌پی‌آی‌های «کد تخفیف»:** دو ریشهٔ
+> جدا داشت، هر دو از یک جنس (اسکیما عقب‌تر از کد):
+>
+> ۱. `sql/public-page-discounts.sql` ستون `applicable_plan_ids` را **نداشت**
+> — فقط در `public-page-discount-plan-scope.sql` بود. هر کس «طبق
+> مستندات» فقط فایل اول را اجرا می‌کرد، جدولی بدون این ستون می‌گرفت و
+> `listDiscountCodes` با `ER_BAD_FIELD_ERROR` می‌شکست. الان فایل کامل است
+> و یک تست، هم‌ترازی‌اش با entity را قفل می‌کند.
+> ۲. `subscription_plans.plan_type` هیچ گاردی **نداشت**، در حالی که هر سه
+> مسیر (`/admin/subscriptions/discount-plans`، `quote`، و انتخاب پلن در
+> فرم) آن را در `WHERE` می‌گذارند. الان `SubscriptionPlan` هم تحت گارد
+> اسکیماست و ستون به‌صورت idempotent اضافه می‌شود (داده‌های پلن
+> دست‌نخورده می‌مانند).
 
 > 🐞 **باگ واقعی که همین بررسی جلویش را می‌گیرد (۵۰۳ روی هر سه تب «مرکز
 > پیامک باشگاه»):** سه مشکل هم‌زمان بود: (۱) `club_customers` و
