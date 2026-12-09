@@ -151,6 +151,8 @@ maybeDescribe('ClubSMS — مرکز پیامک باشگاه (real SQL)', () => {
 
   let barber: BarberProfile;
   let barberUser: User;
+  /** استاب اعلان بله — بررسی می‌کنیم صف تأیید ادمین خبردار می‌شود. */
+  let baleStub: { notifySmsCampaignPendingApproval: jest.Mock };
 
   beforeAll(async () => {
     dataSource = await buildDataSource();
@@ -183,12 +185,17 @@ maybeDescribe('ClubSMS — مرکز پیامک باشگاه (real SQL)', () => {
       userRepo as never,
     );
 
+    baleStub = {
+      notifySmsCampaignPendingApproval: jest.fn().mockResolvedValue(undefined),
+    };
+
     campaignService = new SmsCampaignService(
       campaignRepo as never,
       clubCustomerRepo as never,
       barberRepo as never,
       smsStub as never,
       userSubscriptionService as never,
+      baleStub as never,
     );
 
     automaticSmsService = new ClubAutomaticSmsService(
@@ -503,6 +510,24 @@ maybeDescribe('ClubSMS — مرکز پیامک باشگاه (real SQL)', () => {
 
       expect(campaign.status).toBe('pending');
       expect(campaign.recipientCount).toBe(1);
+
+      /*
+       * اعلان بله: ادمین باید از «درخواست در انتظار تأیید» باخبر شود —
+       * همان چیزی که قبلاً فقط با بازکردن دستی پنل دیده می‌شد. فراخوانی
+       * `void` است، پس تا میکروتسک بعدی صبر می‌کنیم.
+       */
+      await new Promise(resolve => setImmediate(resolve));
+      expect(baleStub.notifySmsCampaignPendingApproval).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(baleStub.notifySmsCampaignPendingApproval).toHaveBeenCalledWith(
+        expect.objectContaining({
+          campaignId: campaign.id,
+          barberUserId: barberUser.id,
+          recipientCount: 1,
+          segmentsPerMessage: 1,
+        }),
+      );
 
       const mine = await campaignService.listMine(barberUser.id);
       expect(mine.length).toBe(1);

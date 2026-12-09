@@ -30,12 +30,16 @@ describe('barber review eligibility', () => {
           statuses.filter(status => where.status.value.includes(status)).length,
       ),
     };
+    const bale = {
+      notifyReviewPendingApproval: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new BarberReviewService(
       reviews as never,
       profiles as never,
       bookings as never,
+      bale as never,
     );
-    return { service, profiles, reviews, bookings };
+    return { service, profiles, reviews, bookings, bale };
   }
 
   it.each([BookingStatus.PENDING, BookingStatus.CONFIRMED])(
@@ -120,5 +124,42 @@ describe('barber review eligibility', () => {
       BadRequestException,
     );
     expect(bookings.count).not.toHaveBeenCalled();
+  });
+  /**
+   * «نظر در انتظار تأیید» باید ادمین را در بله خبردار کند.
+   *
+   * چرا اینجا؟ چون باگ واقعی همین الگو بود: اعلان در جای درست نبود و
+   * درخواست کاربر هیچ‌وقت به ادمین نمی‌رسید. تست باید ثابت کند اعلان
+   * از **مسیر واقعی ثبت نظر** (نه فقط از سرویس بله) شلیک می‌شود.
+   */
+  it('پس از ثبت موفق نظر، اعلان «در انتظار تأیید» برای ادمین ارسال می‌شود', async () => {
+    const { service, bale } = setup([BookingStatus.COMPLETED]);
+
+    await service.create(22, profile.id, {
+      rating: 5,
+      comment: 'عالی بود',
+    });
+
+    // فراخوانی `void` است؛ یک میکروتسک صبر می‌کنیم.
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(bale.notifyReviewPendingApproval).toHaveBeenCalledTimes(1);
+    expect(bale.notifyReviewPendingApproval).toHaveBeenCalledWith({
+      reviewId: 'new-review',
+      // روی این entity `barberId` شناسهٔ پروفایل است، نه userId.
+      barberProfileId: profile.id,
+      customerUserId: 22,
+      rating: 5,
+      comment: 'عالی بود',
+    });
+  });
+
+  it('اگر اعلان بله شکست بخورد، ثبت نظر همچنان موفق است', async () => {
+    const { service, bale } = setup([BookingStatus.COMPLETED]);
+    bale.notifyReviewPendingApproval.mockRejectedValue(new Error('bale down'));
+
+    await expect(
+      service.create(22, profile.id, { rating: 4, comment: null } as never),
+    ).resolves.toMatchObject({ data: expect.objectContaining({ rating: 4 }) });
   });
 });

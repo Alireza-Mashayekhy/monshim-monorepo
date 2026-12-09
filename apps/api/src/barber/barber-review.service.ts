@@ -7,8 +7,10 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { BaleNotificationService } from 'src/bale/bale-notification.service';
 import { Booking, BookingStatus } from 'src/booking/entities/booking.entity';
 import { isRuntimeFlagEnabled } from 'src/common/config/runtime-flags';
 import { getPagination, QueryDto } from 'src/common/database/query';
@@ -47,6 +49,16 @@ export class BarberReviewService implements OnModuleInit {
 
     @InjectRepository(Booking)
     private bookingRepo: Repository<Booking>,
+
+    /**
+     * اعلان بله برای ادمین هنگام ثبت نظر «در انتظار تأیید».
+     *
+     * `@Optional()` عمدی است: تست‌های موجود این سرویس را با سه آرگومان
+     * می‌سازند و ماژول بله `@Global` است. اعلان قابلیت جانبی است و نباید
+     * ثبت نظر مشتری را وابسته به پیکربندی بله کند.
+     */
+    @Optional()
+    private readonly baleNotificationService?: BaleNotificationService,
   ) {}
 
   // با راه‌اندازی سرور، میانگین امتیاز همه آرایشگرها از روی نظرات تاییدشده محاسبه می‌شود
@@ -132,6 +144,27 @@ export class BarberReviewService implements OnModuleInit {
     });
 
     const saved = await this.reviewRepo.save(review);
+
+    /*
+     * اعلان ادمین در بله: نظر با `pending` ذخیره شده و تا تأیید در صفحهٔ
+     * عمومی دیده نمی‌شود. بدون این اعلان، صف «نظرات» بی‌صدا پر می‌شد.
+     * `void` + `catch` تا کندی/خطای بله ثبت نظر مشتری را نشکند (نظر همین
+     * حالا ذخیره شده است).
+     */
+    try {
+      void this.baleNotificationService
+        ?.notifyReviewPendingApproval?.({
+          reviewId: saved.id,
+          // ⚠️ روی این entity، `barberId` شناسهٔ **پروفایل** است نه userId.
+          barberProfileId: saved.barberId,
+          customerUserId: saved.customerId,
+          rating: saved.rating,
+          comment: saved.comment,
+        })
+        ?.catch?.(() => undefined);
+    } catch {
+      // شکست اعلان نباید پاسخ موفق ثبت نظر را به خطا تبدیل کند.
+    }
 
     return {
       message: 'نظر شما با موفقیت ثبت شد و پس از تایید ادمین نمایش داده می‌شود',

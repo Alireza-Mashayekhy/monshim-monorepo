@@ -5,8 +5,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { BaleNotificationService } from 'src/bale/bale-notification.service';
 import { BarberProfile } from 'src/barber/entities/barber.entity';
 import { getPagination } from 'src/common/database/query';
 import { Role } from 'src/common/enum/role.enum';
@@ -87,6 +89,17 @@ export class SmsCampaignService {
     private smsIrService: SmsIrService,
     @Inject('USER_SUBSCRIPTION_SERVICE')
     private readonly userSubscriptionService: UserSubscriptionService,
+
+    /**
+     * اعلان بله برای ادمین هنگام ثبت کمپین «در انتظار تأیید».
+     *
+     * `@Optional()` عمدی است، نه سهل‌انگاری: `BaleNotificationService` از
+     * ماژول `@Global` بله می‌آید و در چند تست/محیط بدون بله ساخته نمی‌شود.
+     * اجباری‌کردنش بوت API را در آن محیط‌ها می‌شکند، در حالی که اعلان
+     * یک قابلیت جانبی است و **هرگز** نباید ثبت کمپین را متوقف کند.
+     */
+    @Optional()
+    private readonly baleNotificationService?: BaleNotificationService,
   ) {}
 
   private async getBarberProfile(userId: number): Promise<BarberProfile> {
@@ -206,6 +219,31 @@ export class SmsCampaignService {
         recipientCount: recipients.length,
       }),
     );
+
+    /*
+     * اعلان ادمین در بله — دقیقاً همان الگویی که برای «درخواست برداشت» و
+     * «ثبت‌نام آرایشگر» استفاده شده است:
+     *   • `void` + `catch` تا کندی/خطای شبکهٔ بله هرگز ثبت کمپین را کند یا
+     *     خراب نکند؛ کمپین همین حالا در دیتابیس `pending` شده است.
+     *   • کل فراخوانی در try/catch تا حتی خطای همگام (مثلاً نبود متد در یک
+     *     نسخهٔ قدیمی mock تست) جریان اصلی را نشکند.
+     *
+     * بدون این اعلان، درخواست صف تأیید فقط با بازکردن دستی پنل دیده
+     * می‌شد و می‌توانست روزها بی‌پاسخ بماند.
+     */
+    try {
+      void this.baleNotificationService
+        ?.notifySmsCampaignPendingApproval?.({
+          campaignId: campaign.id,
+          barberUserId: userId,
+          recipientCount: campaign.recipientCount,
+          segmentsPerMessage: countSmsSegments(campaign.message),
+          message: campaign.message,
+        })
+        ?.catch?.(() => undefined);
+    } catch {
+      // اعلان جانبی است؛ شکستش نباید ثبت موفق کمپین را به خطا تبدیل کند.
+    }
 
     return this.toBarberView(campaign);
   }
