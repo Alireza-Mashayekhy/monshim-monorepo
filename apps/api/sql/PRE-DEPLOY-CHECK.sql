@@ -359,4 +359,26 @@ UNION ALL
 SELECT 'user (table — جدول کاربران؛ SQLهای قبلی اشتباهاً users می‌نوشتند)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user';
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user'
+
+-- ⚠️ `barber_profile.slug` تنها ستونی است که **هیچ گارد بوت ندارد** و از هیچ
+-- فایل دیگری هم ساخته نمی‌شود: فقط بخش ۳ فایل `sql/public-page.sql`. بدون آن،
+-- صفحهٔ عمومی آرایشگر (`/provider/[slug]`) و `sitemap.xml` با
+-- `ER_BAD_FIELD_ERROR` می‌شکنند. (بقیهٔ ستون‌های `barber_profile` در گارد
+-- `BarberService.onModuleInit` هستند.)
+UNION ALL
+SELECT 'barber_profile.slug (آدرس صفحهٔ عمومی — تنها ستونِ بی‌گاردِ پروفایل)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profile'
+  AND COLUMN_NAME = 'slug'
+
+-- `status` باید مقدار `reserved` را داشته باشد. نبودش خرید اشتراک را می‌شکند
+-- (`ERROR 1265: Data truncated for column 'status'`). فایل
+-- `sql/user-subscription-reserved.sql` این را درست می‌کند.
+UNION ALL
+SELECT 'user_subscriptions.status ← reserved (خرید اشتراک)',
+       IF(COLUMN_TYPE LIKE '%''reserved''%', 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_subscriptions'
+  AND COLUMN_NAME = 'status';

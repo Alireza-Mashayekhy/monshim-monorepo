@@ -53,7 +53,7 @@ mysql -u root -p -e "DROP DATABASE monshim_restore_test"
 mysql -u root -p <db_name> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۴۸ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
+۵۰ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
 مربوطه را اجرا کن، بعد deploy.
 
 > 🐞 **باگ واقعی دوم — ۵۰۳ روی همهٔ ای‌پی‌آی‌های «کد تخفیف»:** دو ریشهٔ

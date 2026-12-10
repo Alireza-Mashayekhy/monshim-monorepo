@@ -96,20 +96,3 @@ export function parseBarberSort(sort: string | null | undefined): SortClause[] {
    */
   return [{ field, order }];
 }
-
-/**
- * آیا ترتیب درخواستی همان ترتیبِ پیش‌فرض است؟
- *
- * برای تست و برای لاگ/دیباگ؛ منطق تصمیم‌گیری به آن وابسته نیست.
- */
-export function isDefaultBarberSort(sort: string | null | undefined): boolean {
-  const parsed = parseBarberSort(sort);
-  return (
-    parsed.length === DEFAULT_BARBER_SORT.length &&
-    parsed.every(
-      (clause, index) =>
-        clause.field === DEFAULT_BARBER_SORT[index].field &&
-        clause.order === DEFAULT_BARBER_SORT[index].order,
-    )
-  );
-}

@@ -54,7 +54,7 @@ tail -3 /var/backups/monshim-*.sql | tail -3      # باید «Dump completed» 
 mysql -u root -p <db> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۴۸ ردیف برمی‌گرداند. هر ردیف یا `OK` است یا `MISSING`.
+۵۰ ردیف برمی‌گرداند. هر ردیف یا `OK` است یا `MISSING`.
 
 - **هیچ `MISSING` نبود** → بپرید به بخش ۴.
 - **`MISSING` داشت** → جدول «ستون ← فایل مسئول» در بخش ۳ را ببینید و فقط
@@ -207,8 +207,9 @@ ERROR 1054 (42S22): Unknown column 'duration_days' in 'field list'
 
 ## ۶. فایل‌هایی که **دوباره اجرا نمی‌شوند** (one-shot)
 
-پانزده فایل از ۲۳ فایل، `ALTER TABLE ... ADD COLUMN` ساده هستند و اجرای
-دوباره‌شان `Duplicate column name` می‌دهد. اگر مطمئن نیستید، **اول بپرسید**:
+**۱۶ فایل از ۲۳ فایل**، دستور `ALTER TABLE` بدون گارد وجودی دارند و اجرای
+دوباره‌شان `Duplicate column name` (یا برای `MODIFY`/`DROP`، خطای دیگر) می‌دهد.
+اگر مطمئن نیستید، **اول بپرسید**:
 
 ```bash
 mysql -u root -p <db> -e "SHOW COLUMNS FROM barber_profile LIKE 'slot_interval_minutes';"
@@ -238,18 +239,52 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 ## ۷. کدام فایل‌ها را می‌شود بی‌خطر دوباره زد؟
 
-| فایل                                           | دلیل                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------ |
-| `PRE-DEPLOY-CHECK.sql`                         | فقط SELECT                                                         |
-| `blog.sql`                                     | `CREATE TABLE IF NOT EXISTS`                                       |
-| `club-sms-campaigns.sql`                       | `CREATE TABLE IF NOT EXISTS`                                       |
-| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS`                                   |
-| `sms-usage-ledger.sql`                         | `CREATE TABLE IF NOT EXISTS`                                       |
-| `club-automatic-sms.sql`                       | گارد `INFORMATION_SCHEMA` + `PREPARE`                              |
-| `public-page-discount-starts-at-migration.sql` | گارد `INFORMATION_SCHEMA`                                          |
-| `user-subscription-reserved.sql`               | گارد `INFORMATION_SCHEMA` (و عمداً روی ENUM غیرمنتظره fail می‌کند) |
+این دسته‌بندی با **تجزیهٔ AST هر فایل** (sqlglot) استخراج شده، نه با grep.
 
-بقیه: **one-shot**.
+### ✅ بی‌خطر (یا فقط‌خواندنی) — ۸ فایل
+
+| فایل                                           | دلیل                                                                                         |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `PRE-DEPLOY-CHECK.sql`                         | فقط `SELECT` — هیچ DDL/DML در AST نیست                                                       |
+| `blog.sql`                                     | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
+| `club-customers.sql`                           | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
+| `club-sms-campaigns.sql`                       | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
+| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
+| `sms-usage-ledger.sql`                         | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
+| `public-page-discount-starts-at-migration.sql` | `ALTER` داخل `PREPARE` که رشته‌اش با `EXISTS(...)` انتخاب می‌شود                             |
+| `club-automatic-sms.sql`                       | `CREATE TABLE IF NOT EXISTS` + دو `ADD CONSTRAINT FK` داخل گارد وجودی                        |
+| `user-subscription-reserved.sql`               | `MODIFY` داخل `PREPARE` با بررسی `INFORMATION_SCHEMA` (روی ENUM غیرمنتظره عمداً fail می‌شود) |
+
+> جمع: ۱ فقط‌خواندنی + ۵ فقط‌CREATE + ۲ گارددار = **۸ فایل**
+>
+> دو نکته دربارهٔ دو ردیف آخر:
+>
+> - `club-automatic-sms.sql` — `CREATE TABLE IF NOT EXISTS` است، ولی دو
+>   `ALTER ... ADD CONSTRAINT FOREIGN KEY` دارد که **داخل گارد** هستند
+>   (`@has_log_barber_fk = 0`). اجرای دوباره بی‌خطر است.
+> - `user-subscription-reserved.sql` — گارد دارد و اجرای دوباره‌اش بی‌خطر
+>   است، **جز** وقتی ENUM مقدار غیرمنتظره‌ای داشته باشد؛ آن‌جا عمداً با
+>   `SELECT * FROM __unexpected_subscription_status_enum__` fail می‌شود تا
+>   داده‌ای بی‌صدا خراب نشود. این باگ نیست، محافظ است.
+
+### ⛔️ فقط یک‌بار — ۱۵ فایل
+
+`barber-contact-location.sql`، `barber-profile-updated-at.sql`،
+`barber-visibility.sql`، `booking-cancellation-refunds.sql`،
+`booking-manual-columns.sql`، `club-customers-birth-date.sql`،
+`club-customers-full-name.sql`،
+`deposit-link-and-slot-holds.sql`، `public-page-discount-plan-scope.sql`،
+`public-page-expiry-reminder.sql`، `public-page-subscription.sql`،
+`public-page.sql`، `slot-interval-minutes.sql`، `user-national-code.sql`
+
+> ⚠️ دو مورد از این گروه خطرناک‌ترند، چون فقط `Duplicate column` نمی‌دهند:
+>
+> - `club-customers-full-name.sql` → `DROP COLUMN firstName, lastName`.
+>   روی جدولی که از اول با شکل جدید ساخته شده کاری برای انجام ندارد ولی
+>   خطا می‌دهد. روی جدول قدیمی دقیقاً همان کاری است که باید بکند.
+> - `user-national-code.sql` → `ADD UNIQUE KEY`. اگر رکوردهای موجود
+>   `national_code` تکراری داشته باشند با `ERROR 1062` شکست می‌خورد و
+>   **باید** دستی بررسی شود، نه با `--force` رد شود.
 
 ---
 
@@ -270,3 +305,29 @@ mysql -u root -p <db> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 > 🚨 استثنا: اگر `ENABLE_SCHEMA_MUTATIONS` را در `.env` روی `false` گذاشته
 > باشید، **همهٔ** فایل‌های 🟢 خودکار هم الزامی می‌شوند. مقدار پیش‌فرض
 > `true` است (`runtime-flags.ts`).
+
+---
+
+## ۹. نتیجهٔ آخرین بازبینی خودکار (چطور این سند تأیید شد)
+
+این سند با اجرای واقعی ابزار بازبینی نوشته/اصلاح شد، نه با چشم:
+
+| بررسی                                 | روش                                                                                        | نتیجه          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ | -------------- |
+| نام ستون‌ها در SQL = نام واقعی entity | استخراج اسکیمای TypeORM از ۲۹ جدول + تجزیهٔ AST هر ۲۳ فایل با sqlglot و تطبیق ستون‌به‌ستون | ۰ ناسازگاری    |
+| `CREATE TABLE` هر ۱۱ جدول کامل است    | همان‌ها در برابر متادیتای entity                                                           | ✅             |
+| `PRE-DEPLOY-CHECK` فقط‌خواندنی است    | پیمایش AST: هیچ گره `Insert/Update/Delete/Alter/Drop/Create` وجود ندارد                    | ✅             |
+| ۵۰ شاخهٔ آن سالم است                  | هر شاخه ۲ ستون، خواندنی، `INFORMATION_SCHEMA`، برچسب یکتا                                  | ✅             |
+| ترتیب اجرا معتبر است                  | گراف وابستگی (۳ یال) + بررسی اینکه سند ترتیب توپولوژیک می‌دهد                              | ✅             |
+| دسته‌بندی «بی‌خطر/یک‌بار» درست است    | شمارش ساختاری `ALTER` داخل/بیرون گارد                                                      | ۸ / ۱۵         |
+| `INSERT` چهار پلن واقعاً اجرا می‌شود  | ترجمهٔ MySQL→SQLite با sqlglot و اجرای واقعی روی اسکیمای entity                            | ۴ پلن ساخته شد |
+
+### سه ایرادی که همین بازبینی پیدا کرد
+
+1. **`barber_profile.slug`** در `PRE-DEPLOY-CHECK` نبود — تنها ستونِ
+   بی‌گاردِ پروفایل. اضافه شد.
+2. **`user_subscriptions.status ← reserved`** هم چک نمی‌شد — نبودش خرید
+   اشتراک را با `ERROR 1265` می‌شکند. اضافه شد. (۴۸ → ۵۰ ردیف)
+3. **دسته‌بندی one-shot در نسخهٔ اول این سند غلط بود**: `club-automatic-sms.sql`
+   و `user-subscription-reserved.sql` را «یک‌بار» شمرده بودم، در حالی که هر
+   دو گارد دارند. اصلاح شد.

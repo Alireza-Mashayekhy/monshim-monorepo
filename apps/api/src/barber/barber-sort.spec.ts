@@ -1,8 +1,4 @@
-import {
-  DEFAULT_BARBER_SORT,
-  isDefaultBarberSort,
-  parseBarberSort,
-} from './barber-sort';
+import { DEFAULT_BARBER_SORT, parseBarberSort } from './barber-sort';
 
 describe('parseBarberSort — ترتیب فهرست آرایشگرها', () => {
   /*
@@ -75,22 +71,5 @@ describe('parseBarberSort — ترتیب فهرست آرایشگرها', () => {
     // اگر همان آرایهٔ ثابت برگردانده شود، این تغییر به همهٔ درخواست‌های
     // بعدی نشت می‌کرد.
     expect(parseBarberSort(undefined)[0].field).toBe('rating');
-  });
-});
-
-describe('isDefaultBarberSort', () => {
-  it('برای نبود/خالی true است', () => {
-    expect(isDefaultBarberSort(undefined)).toBe(true);
-    expect(isDefaultBarberSort('')).toBe(true);
-  });
-
-  it('برای `rating:desc` صریح، false است (فقط یک بند دارد)', () => {
-    // ترتیب پیش‌فرض دو بند دارد؛ یک بند امتیاز، ترتیبِ مساوی‌ها را
-    // قطعی نمی‌کند. این تفاوت باید قابل تشخیص باشد.
-    expect(isDefaultBarberSort('rating:desc')).toBe(false);
-  });
-
-  it('برای ترتیب دیگر false است', () => {
-    expect(isDefaultBarberSort('price:asc')).toBe(false);
   });
 });
