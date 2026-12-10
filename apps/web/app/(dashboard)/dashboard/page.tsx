@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { ManualBookingDrawer } from '@/components/dashboard/appointments/manual-booking-drawer';
 import StatCard from '@/components/dashboard/cards/stat-card';
 import DashboardShell from '@/components/dashboard/layout/dashboard-shell';
+import { BarberReviewsDrawer } from '@/components/dashboard/reviews/barber-reviews-drawer';
 import AppCard from '@/components/shared/app-card';
 import FadeIn from '@/components/shared/fade-in';
 import { Button } from '@/components/ui/button';
@@ -74,6 +75,7 @@ export default function DashboardPage() {
   const { data: barberData } = useBarber(user?.id ?? 0);
   const { stats, balance, isLoading } = useDashboardStats();
   const [bookingOpen, setBookingOpen] = useState(false);
+  const [reviewsOpen, setReviewsOpen] = useState(false);
 
   const profile = profileData?.data;
   const rating =
@@ -120,6 +122,11 @@ export default function DashboardPage() {
                 action={{ label: 'مدیریت', href: '/dashboard/financial' }}
               />
 
+              {/*
+                «امتیاز» تنها کارتی بود که هیچ دکمه‌ای نداشت: آرایشگر عدد را
+                می‌دید ولی نمی‌توانست بفهمد چه کسی چه نوشته. حالا با دکمهٔ
+                «نظرها» دراور باز می‌شود.
+              */}
               <StatCard
                 title="امتیاز"
                 value={
@@ -133,6 +140,10 @@ export default function DashboardPage() {
                     ? `میانگین امتیاز از ${toPersianNumber(reviewCount)} نظر`
                     : 'میانگین امتیاز سالن'
                 }
+                action={{
+                  label: 'نظرها',
+                  onClick: () => setReviewsOpen(true),
+                }}
               />
 
               <StatCard
@@ -346,6 +357,19 @@ export default function DashboardPage() {
       </FadeIn>
 
       <ManualBookingDrawer open={bookingOpen} onOpenChange={setBookingOpen} />
+
+      {/*
+        `BarberReviewsDrawer` شناسهٔ آرایشگر را لازم ندارد: مسیر
+        `/barber/reviews/own` آن را از نشست می‌خواند. بنابراین نه به
+        `user.id` وابسته است و نه برای کاربری که پروفایل آرایشگر ندارد ۴۰۴
+        می‌دهد.
+      */}
+      <BarberReviewsDrawer
+        open={reviewsOpen}
+        onOpenChange={setReviewsOpen}
+        rating={rating}
+        reviewCount={reviewCount}
+      />
     </DashboardShell>
   );
 }

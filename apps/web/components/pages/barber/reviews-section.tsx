@@ -18,6 +18,10 @@ import {
   useBarberReviews,
   useMyBarberReview,
 } from '@/services/features/barber/hooks';
+import {
+  resolveReviewAuthorName,
+  reviewAuthorInitial,
+} from '@/services/features/barber/review-author';
 import type { BarberReview } from '@/services/features/barber/types';
 
 const REVIEWS_PAGE_SIZE = 10;
@@ -46,11 +50,11 @@ const ReviewItem = ({ review }: { review: BarberReview }) => {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="size-8 rounded-full bg-primary-2/60 text-primary flex items-center justify-center text-xs font-bold">
-            {(review.customer?.fullName || 'ک').charAt(0)}
+            {reviewAuthorInitial(review.customer?.fullName)}
           </div>
           <div>
             <p className="text-xs font-bold text-gray-800">
-              {review.customer?.fullName || 'کاربر منشیم'}
+              {resolveReviewAuthorName(review.customer?.fullName)}
             </p>
             <p className="text-[10px] text-gray-400">
               {formatDate(review.createdAt)}

@@ -28,11 +28,18 @@ export const clubKeys = {
 
 /* ─────────────────────────  گروه‌ها  ───────────────────────── */
 
-export const useClubGroups = () => {
+/**
+ * فهرست گروه‌های باشگاه.
+ *
+ * @param enabled اگر `false` باشد درخواست زده نمی‌شود. برای دراورهایی است
+ *   که بسته‌اند: نباید هنگام باز نبودن، کوئری اضافه بفرستند.
+ */
+export const useClubGroups = (enabled = true) => {
   return useQuery({
     queryKey: clubKeys.groups,
     queryFn: getClubGroups,
     staleTime: 5 * 60 * 1000,
+    enabled,
   });
 };
 
@@ -67,11 +74,22 @@ export const useDeleteClubGroup = () => {
 
 /* ─────────────────────────  مشتریان  ───────────────────────── */
 
-export const useClubCustomers = (params: ClubCustomerQuery) => {
+/**
+ * فهرست مشتریان باشگاه با فیلتر/جستجو.
+ *
+ * @param options.enabled اگر `false` باشد درخواست زده نمی‌شود. در مرکز پیامک
+ *   لازم است: اعضای یک گروه فقط وقتی گروه انتخاب شده باشد fetch می‌شوند،
+ *   وگرنه هر باز شدن دراور یک کوئری بی‌مصرف می‌فرستاد.
+ */
+export const useClubCustomers = (
+  params: ClubCustomerQuery,
+  options: { enabled?: boolean } = {},
+) => {
   return useQuery({
     queryKey: clubKeys.customers(params),
     queryFn: () => getClubCustomers(params),
     staleTime: 30 * 1000,
+    enabled: options.enabled ?? true,
   });
 };
 

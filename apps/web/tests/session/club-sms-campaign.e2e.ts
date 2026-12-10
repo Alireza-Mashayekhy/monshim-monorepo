@@ -154,6 +154,188 @@ test('آرایشگر مشتریان را انتخاب می‌کند، متن م�
   await expect(page.getByText('ارسال:')).toHaveCount(0);
 });
 
+/**
+ * انتخاب گیرنده بر اساس **گروه** — درخواست کاربر.
+ *
+ * پیش از این تنها راه، تیک‌زدن نفر‌به‌نفر بود؛ برای گروه ۵۰ نفره عملاً
+ * غیرقابل‌استفاده. گروه‌ها از همان «باشگاه مشتریان» می‌آیند.
+ */
+test('آرایشگر گیرندگان را از گروه باشگاه انتخاب می‌کند', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  // هیچ‌کس از ابتدا انتخاب نشده است
+  await expect(page.getByTestId('selected-count')).toContainText('۰');
+
+  // انتخاب گروه «مشتریان وفادار» (۳ نفر)
+  await page.getByTestId('recipient-group-select').click();
+  await page.getByTestId('recipient-group-option-g-1111-4111-8111-loyal').click();
+
+  // افزودن اعضا به انتخاب‌های فعلی → هر ۳ نفر انتخاب می‌شوند
+  await page.getByTestId('add-group-members').click();
+  await expect(page.getByTestId('selected-count')).toContainText('۳');
+  await expect(page.getByTestId('group-feedback')).toContainText('مشتریان وفادار');
+
+  /*
+   * درخواست اعضای گروه باید `groupId` را به سرور بفرستد — نه اینکه فقط
+   * از لیست صفحه فیلتر کند. این تضمین می‌کند انتخاب گروه به جستجوی فعال
+   * یا سقف ۱۰۰ لیست محدود نشود.
+   */
+  await expect
+    .poll(async () => (await lastQuery('/api/club/customers'))?.groupId)
+    .toBe('g-1111-4111-8111-loyal');
+
+  // سپس متن و ثبت کمپین → باید ۳ گیرنده بفرستد
+  const message = 'سلام! برای مشتریان وفادار تخفیف ویژه داریم.';
+  await page.getByTestId('campaign-message').fill(message);
+  await page.getByTestId('submit-campaign-button').click();
+
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/campaigns');
+      return {
+        message: body?.message,
+        count: Array.isArray(body?.customerIds)
+          ? (body.customerIds as string[]).length
+          : 0,
+      };
+    })
+    .toEqual({ message, count: 3 });
+});
+
+test('انتخاب گروه، انتخاب‌های قبلی را پاک نمی‌کند («افزودن»)', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  /*
+   * یک نفر دستی انتخاب می‌شود: رضا مرادی، که در گروه «مشتریان وفادار» نیست.
+   * به‌جای ایندکس (که با ترتیب مرتب‌سازی سرور می‌شکند) با نام پیدا می‌شود.
+   */
+  await page
+    .locator('label', { hasText: 'رضا مرادی' })
+    .getByTestId('customer-checkbox')
+    .check();
+  await expect(page.getByTestId('selected-count')).toContainText('۱');
+
+  // حالا گروه ۳ نفره اضافه می‌شود → مجموع ۴، نه ۳
+  await page.getByTestId('recipient-group-select').click();
+  await page.getByTestId('recipient-group-option-g-1111-4111-8111-loyal').click();
+  await page.getByTestId('add-group-members').click();
+
+  await expect(page.getByTestId('selected-count')).toContainText('۴');
+});
+
+test('«فقط این گروه» انتخاب قبلی را جایگزین می‌کند', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  // همهٔ ۵ نفر انتخاب می‌شوند
+  await page.getByTestId('select-all-customers').check();
+  await expect(page.getByTestId('selected-count')).toContainText('۵');
+
+  // «فقط این گروه» با گروه ۳ نفره → دقیقاً ۳ نفر
+  await page.getByTestId('recipient-group-select').click();
+  await page.getByTestId('recipient-group-option-g-1111-4111-8111-loyal').click();
+  await page.getByTestId('replace-with-group').click();
+
+  await expect(page.getByTestId('selected-count')).toContainText('۳');
+});
+
+/**
+ * گروه بزرگ‌تر از سقف ۱۰۰ — مهم‌ترین تست این قابلیت.
+ *
+ * اگر این هشدار نمایش داده نشود، آرایشگر فکر می‌کند به همهٔ ۱۵۰ نفر پیامک
+ * رفته و ۵۰ مشتری بی‌خبر می‌مانند. علتِ وجودی کل ماژول `recipient-groups`
+ * همین است.
+ */
+test('گروه ۱۵۰ نفره هشدار «جا نشد» می‌دهد و دقیقاً ۱۰۰ نفر را انتخاب می‌کند', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  await page.getByTestId('recipient-group-select').click();
+  await page.getByTestId('recipient-group-option-g-4444-4444-8444-big').click();
+  await page.getByTestId('add-group-members').click();
+
+  // سقف گیرنده رعایت می‌شود…
+  await expect(page.getByTestId('selected-count')).toContainText('۱۰۰');
+
+  // …و جاافتاده‌ها صریحاً به کاربر گفته می‌شوند (نه سکوت).
+  await expect(page.getByTestId('group-feedback')).toHaveAttribute(
+    'data-status',
+    'warning',
+  );
+  await expect(page.getByTestId('group-feedback')).toContainText('جا ماند');
+  await expect(page.getByTestId('group-feedback')).toContainText('۵۰');
+});
+
+test('گروه بدون عضو قابل انتخاب نیست', async ({ page, context }) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('new-campaign-button').click();
+
+  await page.getByTestId('recipient-group-select').click();
+
+  // گزینه دیده می‌شود (کاربر فکر نکند گروهش گم شده) ولی غیرفعال است.
+  const emptyOption = page.getByTestId(
+    'recipient-group-option-g-3333-4333-8333-empty',
+  );
+  await expect(emptyOption).toBeVisible();
+  // Radix هر دو را می‌گذارد؛ `data-disabled` آن چیزی است که استایل هم به آن
+  // گره خورده، پس اگر فقط `aria-disabled` را چک کنیم یک رگرسیون ظاهری رد می‌شود.
+  await expect(emptyOption).toHaveAttribute('aria-disabled', 'true');
+  await expect(emptyOption).toHaveAttribute('data-disabled', '');
+
+  // کلیک روی گروه خالی هیچ چیزی را انتخاب نمی‌کند و دکمه‌های اعمال نمی‌آیند.
+  await emptyOption.click({ force: true });
+  await expect(page.getByTestId('add-group-members')).toHaveCount(0);
+});
+
 test('ادمین کمپین را تأیید/رد می‌کند و تلاش مجدد می‌زند', async ({
   page,
   context,

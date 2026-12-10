@@ -213,6 +213,7 @@ export class ClubService {
       fullName: this.normalizeName(dto.fullName) || 'مشتری',
       phone,
       groupId: dto.groupId ?? null,
+      birthDate: this.normalizeBirthDate(dto.birthDate),
     });
   }
 
@@ -258,6 +259,16 @@ export class ClubService {
       }
       nextFullName = normalized;
       member.fullName = normalized;
+    }
+
+    // ── تاریخ تولد ──
+    // `null` یعنی «پاک کن»، `undefined` یعنی «تغییر نده». این تفکیک مهم است:
+    // اگر فقط `if (dto.birthDate)` را چک می‌کردیم، آرایشگر هرگز نمی‌توانست
+    // تاریخ اشتباه را حذف کند.
+    if (dto.birthDate === null) {
+      member.birthDate = null;
+    } else if (dto.birthDate !== undefined) {
+      member.birthDate = this.normalizeBirthDate(dto.birthDate);
     }
 
     // ── شمارهٔ موبایل ──
@@ -514,6 +525,7 @@ export class ClubService {
       fullName: string;
       phone: string;
       groupId: string | null;
+      birthDate?: string | null;
     },
   ) {
     if (data.groupId) {
@@ -540,6 +552,7 @@ export class ClubService {
       // موجود با همان شماره پیدا شده است، پس تفاوتی با `user.phone` ندارد.
       phone: data.phone || user.phone,
       groupId: data.groupId,
+      birthDate: data.birthDate ?? null,
     });
 
     return this.clubCustomerRepo.save(member);
@@ -586,6 +599,20 @@ export class ClubService {
 
   private normalizeName(name: string) {
     return (name || '').trim().replace(/\s+/g, ' ');
+  }
+
+  /**
+   * `YYYY-MM-DD` (اعتبارسنجی‌شده در DTO) را به همان رشته نگه می‌دارد.
+   *
+   * ⚠️ عمداً `Date` نمی‌سازیم: ستون `date` است و اگر یک `Date` با ساعت
+   * ۰۰:۰۰ به وقت سرور بسازیم، روی سرورهایی با منطقهٔ زمانی غرب UTC با
+   * تبدیل TypeORM یک روز عقب می‌افتد — یعنی «پیامک تولد» یک روز زودتر
+   * می‌رفت. رشتهٔ `YYYY-MM-DD` دقیقاً همان روز تقویمی را حفظ می‌کند.
+   */
+  private normalizeBirthDate(value: string | null | undefined) {
+    if (!value) return null;
+    const trimmed = value.trim();
+    return trimmed.length ? trimmed : null;
   }
 
   /** شمارهٔ موبایل را به قالب یکسان `09xxxxxxxxx` می‌برد؛ نامعتبر → null */

@@ -49,6 +49,9 @@ const SMS_USAGE_COLUMNS = [
 
 describe('SubscriptionSchemaService (sms_usages guard)', () => {
   beforeEach(() => {
+    logger.log.mockClear();
+    logger.warn.mockClear();
+    logger.error.mockClear();
     (ensureEntitySchema as jest.Mock).mockClear();
     (ensureEntitySchema as jest.Mock).mockResolvedValue({
       table: 'sms_usages',
@@ -59,6 +62,13 @@ describe('SubscriptionSchemaService (sms_usages guard)', () => {
     (isRuntimeFlagEnabled as jest.Mock).mockReturnValue(true);
   });
 
+  /** لاگرِ سرویس با spy — تا بشود ادعاهای لاگ را سنجید. */
+  const logger = {
+    log: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  };
+
   function setup() {
     const source = {
       options: { type: 'mysql' },
@@ -68,7 +78,9 @@ describe('SubscriptionSchemaService (sms_usages guard)', () => {
           { columnType: "enum('active','reserved','expired','canceled')" },
         ]),
     } as unknown as DataSource;
-    return new SubscriptionSchemaService(source);
+    const service = new SubscriptionSchemaService(source);
+    Object.defineProperty(service, 'logger', { value: logger, writable: true });
+    return service;
   }
 
   it('the manual DDL file covers the whole ledger table and stays additive/idempotent', () => {
@@ -84,14 +96,45 @@ describe('SubscriptionSchemaService (sms_usages guard)', () => {
     expect(sql).not.toMatch(/UPDATE\s+\w+\s+SET/i);
   });
 
-  it('delegates to ensureEntitySchema for the SmsUsage entity at bootstrap', async () => {
+  it('delegates to ensureEntitySchema for every guarded entity at bootstrap', async () => {
     const service = setup();
     await service.onApplicationBootstrap();
 
-    expect(ensureEntitySchema).toHaveBeenCalledTimes(1);
-    expect(ensureEntitySchema).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
+    /*
+     * دو موجودیت محافظت می‌شوند:
+     *   • `SmsUsage` — دفتر مصرف پیامک
+     *   • `SubscriptionPlan` — جدول پلن‌ها؛ ستون `plan_type` فقط با migration
+     *     اضافه می‌شود و هر سه ای‌پی‌آی کد تخفیف به آن نیاز دارند (۵۰۳).
+     */
+    expect(ensureEntitySchema).toHaveBeenCalledTimes(2);
+    const guardedTables = (ensureEntitySchema as jest.Mock).mock.calls.map(
+      call => (call[1] as { name?: string })?.name,
+    );
+    expect(guardedTables).toEqual(
+      expect.arrayContaining(['SmsUsage', 'SubscriptionPlan']),
+    );
+  });
+
+  it('ستون‌های جاماندهٔ پلن (plan_type) را گزارش و اضافه می‌کند', async () => {
+    (ensureEntitySchema as jest.Mock).mockResolvedValueOnce({
+      table: 'sms_usages',
+      created: false,
+      addedColumns: [],
+      warnings: [],
+    });
+    (ensureEntitySchema as jest.Mock).mockResolvedValueOnce({
+      table: 'subscription_plans',
+      created: false,
+      addedColumns: ['plan_type'],
+      warnings: [],
+    });
+
+    const service = setup();
+    await service.onApplicationBootstrap();
+
+    // اپراتور باید در لاگ ببیند که ستون کد تخفیف اضافه شده است.
+    expect(logger.log).toHaveBeenCalledWith(
+      expect.stringContaining('plan_type'),
     );
   });
 

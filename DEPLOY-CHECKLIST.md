@@ -53,15 +53,34 @@ mysql -u root -p -e "DROP DATABASE monshim_restore_test"
 mysql -u root -p <db_name> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۲۲ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
+۵۰ بررسی، بدون هیچ DDL/DML. اگر ردیفی `MISSING` بود، **اول** فایل `sql/`
 مربوطه را اجرا کن، بعد deploy.
 
-> 🐞 **باگ واقعی که همین بررسی جلویش را می‌گیرد:** جدول
-> `club_sms_campaigns` در هیچ فایل `sql/`ی ساخته نمی‌شد و در production
-> (`synchronize` خاموش) نبود؛ نتیجه `GET /api/club/campaigns` → **۵۰۳**
-> «زیرساخت پایگاه داده برای این بخش آماده نیست». الان گارد بوت
-> `SmsCampaignSchemaService` هم آن را idempotent می‌سازد، اما چک بالا
-> زودتر و صریح‌تر خبر می‌دهد.
+> 🐞 **باگ واقعی دوم — ۵۰۳ روی همهٔ ای‌پی‌آی‌های «کد تخفیف»:** دو ریشهٔ
+> جدا داشت، هر دو از یک جنس (اسکیما عقب‌تر از کد):
+>
+> ۱. `sql/public-page-discounts.sql` ستون `applicable_plan_ids` را **نداشت**
+> — فقط در `public-page-discount-plan-scope.sql` بود. هر کس «طبق
+> مستندات» فقط فایل اول را اجرا می‌کرد، جدولی بدون این ستون می‌گرفت و
+> `listDiscountCodes` با `ER_BAD_FIELD_ERROR` می‌شکست. الان فایل کامل است
+> و یک تست، هم‌ترازی‌اش با entity را قفل می‌کند.
+> ۲. `subscription_plans.plan_type` هیچ گاردی **نداشت**، در حالی که هر سه
+> مسیر (`/admin/subscriptions/discount-plans`، `quote`، و انتخاب پلن در
+> فرم) آن را در `WHERE` می‌گذارند. الان `SubscriptionPlan` هم تحت گارد
+> اسکیماست و ستون به‌صورت idempotent اضافه می‌شود (داده‌های پلن
+> دست‌نخورده می‌مانند).
+
+> 🐞 **باگ واقعی که همین بررسی جلویش را می‌گیرد (۵۰۳ روی هر سه تب «مرکز
+> پیامک باشگاه»):** سه مشکل هم‌زمان بود: (۱) `club_customers` و
+> `customer_groups` هیچ گاردی نداشتند، (۲) `sql/club-customers.sql` با
+> `REFERENCES users (id)` نوشته شده بود ولی جدول واقعی `user` است، پس MySQL
+> کل `CREATE TABLE` را رد می‌کرد، (۳) ستون‌های `is_default` و `message_ids`
+> در entity نام camelCase داشتند و کوئری با `ER_BAD_FIELD_ERROR` می‌شکست.
+> الان `ClubSchemaService` هر پنج جدول را با ترتیب درست می‌سازد/تعمیر
+> می‌کند و ستون‌های قدیمی را rename می‌کند، اما چک بالا زودتر و صریح‌تر
+> خبر می‌دهد. ستون‌های `*.is_default`، `*.message_ids`،
+> `club_customers.birth_date` و نبودِ ستون‌های قدیمی `isDefault`/`messageIds`
+> هم گزارش می‌شوند.
 
 > ⚠️ **مهم:** سرویس هنگام بوت `ALTER TABLE` می‌زند و اگر ستون
 > `is_publicly_visible` ساخته نشود، **کل سایت بالا نمی‌آید** (502).

@@ -68,8 +68,16 @@ export class SmsCampaign {
   @Column({ name: 'pack_id', type: 'varchar', length: 64, nullable: true })
   packId: string | null;
 
-  /** آرایهٔ شناسه‌های یکتای هر پیامک برگشتی از SMS.ir. */
-  @Column({ type: 'json', nullable: true })
+  /**
+   * آرایهٔ شناسه‌های یکتای هر پیامک برگشتی از SMS.ir.
+   *
+   * ⚠️ `name` صریح است: بقیهٔ ستون‌ها snake_case هستند (`pack_id`،
+   * `sent_at`، ...) و فایل `sql/club-sms-campaigns.sql` هم `message_ids`
+   * می‌سازد. بدون این نام، TypeORM ستون `messageIds` را می‌خواست و در
+   * production (که جدول با SQL ساخته می‌شود) هر خواندن/نوشتن کمپین با
+   * `ER_BAD_FIELD_ERROR` و در نتیجه ۵۰۳ شکست می‌خورد.
+   */
+  @Column({ name: 'message_ids', type: 'json', nullable: true })
   messageIds: number[] | null;
 
   /** اعتبار مصرفی برگشتی از SMS.ir. */

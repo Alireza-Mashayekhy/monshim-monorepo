@@ -111,6 +111,117 @@ test('تب تولد: فعال‌سازی، ویرایش متن و دیدن مت�
     .toBe(true);
 });
 
+/**
+ * «حداقل بی‌خبری» باید فیلد عددی باشد، نه فهرست ثابت.
+ *
+ * باگ واقعی: یک `<select>` با گزینه‌های ۳۰/۴۵/۶۰/۹۰/۱۲۰/۱۸۰/۳۶۵ بود، پس
+ * آرایشگری که «۱۰ روز» یا «۱۴ روز» می‌خواست هیچ راهی نداشت — در حالی که
+ * سرور از ابتدا هر عدد ۰ تا ۳۶۵ را می‌پذیرفت.
+ */
+test('ترمیم خودکار: بازهٔ حداقل بی‌خبری با عدد دلخواه (۱۴ روز) قابل تنظیم است', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('tab-winback').click();
+
+  const input = page.getByTestId('winback-min-days');
+  await expect(input).toBeVisible();
+
+  // مقدار ذخیره‌شده (۶۰) از سرور نمایش داده می‌شود
+  await expect(input).toHaveValue('60');
+
+  // ۱۴ روز — عددی که در فهرست ثابت قبلی وجود نداشت
+  await input.fill('14');
+  await expect(input).toHaveValue('14');
+
+  // توضیح انسانی هم به‌روز می‌شود
+  await expect(page.getByTestId('winback-min-days-hint')).toContainText('۱۴');
+
+  // دکمهٔ ذخیره ظاهر و با مقدار درست ارسال می‌شود
+  await page.getByTestId('save-winback-min-days').click();
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/settings');
+      return body?.winbackMinDays;
+    })
+    .toBe(14);
+
+  // پیش‌نمایش هم با همان بازه دوباره درخواست می‌شود
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/preview/winback');
+      return body?.minDaysSinceLastVisit;
+    })
+    .toBe(14);
+});
+
+test('ترمیم خودکار: فیلد خالی مقدار قبلی را حفظ می‌کند و ارسال نمی‌شود', async ({
+  page,
+  context,
+}) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('tab-winback').click();
+
+  const input = page.getByTestId('winback-min-days');
+  await expect(input).toHaveValue('60');
+
+  // خالی‌کردن فیلد نباید صفر (یعنی «به همه پیامک بفرست») تلقی شود
+  await input.fill('');
+  await expect(input).toHaveValue('');
+
+  // خالی بودن «خطا» نیست: توضیح باید بگوید مقدار قبلی می‌ماند، نه پیام قرمز.
+  const hint = page.getByTestId('winback-min-days-hint');
+  await expect(hint).toContainText('مقدار قبلی می‌ماند');
+
+  // با خالی‌شدن، فوکوس که برود به مقدار ذخیره‌شده برمی‌گردد
+  await input.blur();
+  await expect(input).toHaveValue('60');
+
+  // و هیچ درخواست تنظیماتی با مقدار خالی/صفر فرستاده نشده است
+  const bodies = (await events())
+    .filter(event => event.path === '/api/club/automatic-sms/settings')
+    .map(event => event.body);
+  expect(bodies.some(body => body && 'winbackMinDays' in body)).toBe(false);
+});
+
+test('ترمیم خودکار: میان‌بر «۱۰ روز» هم موجود است', async ({ page, context }) => {
+  await configure({
+    roles: ['user', 'barber'],
+    seedSubscription: { id: 'sub-seed-1', smsTotal: 500, smsUsed: 10 },
+  });
+  await signIn(context);
+  await page.goto('/dashboard/club');
+
+  await page.getByTestId('open-sms-campaigns').click();
+  await page.getByTestId('tab-winback').click();
+
+  await page.getByTestId('winback-min-days-preset-10').click();
+  await expect(page.getByTestId('winback-min-days')).toHaveValue('10');
+
+  await page.getByTestId('save-winback-min-days').click();
+  await expect
+    .poll(async () => {
+      const body = await lastBody('/api/club/automatic-sms/settings');
+      return body?.winbackMinDays;
+    })
+    .toBe(10);
+});
+
 test('تب ترمیم: انتخاب مشتری، انتخاب روز و زمان‌بندی با تاریخ درست', async ({
   page,
   context,

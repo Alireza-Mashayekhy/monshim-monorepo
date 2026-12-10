@@ -428,10 +428,96 @@ http
     ) {
       return send(res, 200, options.reviewScenario ? { ...barber, rating: 5, reviewCount: 1 } : barber);
     }
+    /*
+     * نظرهای خودِ آرایشگر برای دراور داشبورد.
+     *
+     * سناریو از `ownReviews` خوانده می‌شود تا تست بتواند حالت‌های «چند
+     * نظره»، «صفر نظر» و «خطا» را بسازد. صفحه‌بندی هم واقعی است تا
+     * دکمه‌های بعدی/قبلی با دادهٔ واقعی آزموده شوند.
+     */
+    if (path === '/api/barber/reviews/own' && req.method === 'GET') {
+      const query = Object.fromEntries(
+        new URL(req.url, `http://127.0.0.1:${port}`).searchParams,
+      );
+      events.push({ path, phase: 'query', query });
+
+      if (options.ownReviewsStatus) {
+        return send(res, options.ownReviewsStatus, {
+          message: 'stub error',
+        });
+      }
+
+      const all = options.ownReviews ?? [
+        {
+          id: 'own-r1',
+          rating: 5,
+          comment: 'خیلی راضی بودم، دقت و برخورد عالی.',
+          createdAt: '2026-02-01T10:00:00Z',
+          customer: { id: 22, fullName: 'سارا کریمی' },
+        },
+        {
+          id: 'own-r2',
+          rating: 3,
+          comment: null,
+          createdAt: '2026-01-20T10:00:00Z',
+          customer: { id: 23, fullName: 'مریم احمدی' },
+        },
+        {
+          id: 'own-r3',
+          rating: 4,
+          comment: 'قیمت مناسب بود.',
+          createdAt: '2026-01-05T10:00:00Z',
+          // نام خالی → رابط کاربری باید «مشتری» نشان دهد، نه «کاربر منشیم».
+          customer: { id: 24, fullName: '' },
+        },
+      ];
+
+      const limit = Number(query.limit ?? 10);
+      const page = Number(query.page ?? 1);
+      const start = (page - 1) * limit;
+
+      return send(res, 200, {
+        data: all.slice(start, start + limit),
+        pagination: {
+          page,
+          limit,
+          total: all.length,
+          totalPages: Math.max(1, Math.ceil(all.length / limit)),
+        },
+      });
+    }
+
     if (path === '/api/barber/73/reviews') {
       if (options.reviewScenario) {
+        /*
+         * `customer.fullName` عمداً یک **نام واقعی** است، نه «کاربر منشیم».
+         * رابط کاربری باید همین نام را نشان دهد (خواستهٔ کاربر)؛ اگر
+         * روزی دوباره برچسب ثابت برگردد، تست e2e می‌شکند.
+         *
+         * `reviewAuthorName` از تنظیمات تست قابل تغییر است تا حالتِ نام
+         * خالی/جانشین هم آزموده شود.
+         */
+        const authorName =
+          options.reviewAuthorName ?? 'سارا کریمی';
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ status: 200, data: [{ id: 'approved-review', rating: 5, comment: 'نظر تایید شده مشتری', status: 'approved', createdAt: '2025-01-01T00:00:00Z', customer: { fullName: 'مشتری نمونه' } }], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } }));
+        return res.end(
+          JSON.stringify({
+            status: 200,
+            data: [
+              {
+                id: 'approved-review',
+                rating: 5,
+                comment: 'نظر تایید شده مشتری',
+                status: 'approved',
+                createdAt: '2025-01-01T00:00:00Z',
+                customer: authorName
+                  ? { id: 22, fullName: authorName }
+                  : undefined,
+              },
+            ],
+            pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+          }),
+        );
       }
       return send(res, 200, []);
     }
@@ -610,13 +696,52 @@ http
     }
 
     // ── ارسال گروهی پیامک باشگاه مشتریان (کمپین) ──
-    const clubCustomers = [
-      { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: null },
-      { id: '22222222-2222-4222-8222-222222222222', fullName: 'مریم احمدی', phone: '09352222222', groupId: null },
-      { id: '33333333-3333-4333-8333-333333333333', fullName: 'سارا کریمی', phone: '09193333333', groupId: null },
-      { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: null },
-      { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: null },
+    /*
+     * گروه‌های باشگاه — همان‌هایی که آرایشگر در «باشگاه مشتریان» می‌سازد.
+     * `customersCount` عمداً با واقعیت لیست هم‌خوان است، چون رابط کاربری
+     * گروه خالی را غیرقابل‌انتخاب نشان می‌دهد و بر همان شمارنده تکیه می‌کند.
+     */
+    const GROUP_LOYAL = 'g-1111-4111-8111-loyal';
+    const GROUP_NEW = 'g-2222-4222-8222-new';
+    const GROUP_EMPTY = 'g-3333-4333-8333-empty';
+    // گروه بزرگ‌تر از سقف ۱۰۰ — برای تست هشدار «جا نشد».
+    const GROUP_BIG = 'g-4444-4444-8444-big';
+
+    const clubGroups = [
+      { id: GROUP_LOYAL, name: 'مشتریان وفادار', customersCount: 3, isDefault: true },
+      { id: GROUP_NEW, name: 'تازه‌واردها', customersCount: 2, isDefault: false },
+      { id: GROUP_EMPTY, name: 'گروه بدون عضو', customersCount: 0, isDefault: false },
+      { id: GROUP_BIG, name: 'گروه بزرگ', customersCount: 150, isDefault: false },
     ];
+
+    /*
+     * ۱۵۰ عضو مصنوعی برای گروه بزرگ. عمداً `customersCount` سرور (۱۵۰) با
+     * تعداد واقعی لیست هم‌خوان است تا تستِ هشدار «جا نشد» هم شمارنده‌ها را
+     * بیازماید و هم رفتار صفحه‌بندی را.
+     */
+    const bigGroupMembers = Array.from({ length: 150 }, (_, index) => {
+      const serial = String(index + 1).padStart(4, '0');
+      return {
+        id: `big-0000-4000-8000-${serial}`,
+        fullName: `عضو شماره ${index + 1}`,
+        phone: `0912000${serial}`,
+        groupId: GROUP_BIG,
+      };
+    });
+
+    const baseClubCustomers = [
+      { id: '11111111-1111-4111-8111-111111111111', fullName: 'علی رضایی', phone: '09121111111', groupId: GROUP_LOYAL },
+      { id: '22222222-2222-4222-8222-222222222222', fullName: 'مریم احمدی', phone: '09352222222', groupId: GROUP_LOYAL },
+      { id: '33333333-3333-4333-8333-333333333333', fullName: 'سارا کریمی', phone: '09193333333', groupId: GROUP_LOYAL },
+      { id: '44444444-4444-4444-8444-444444444444', fullName: 'رضا مرادی', phone: '09104444444', groupId: GROUP_NEW },
+      { id: '55555555-5555-4555-8555-555555555555', fullName: 'نگار شریفی', phone: '09375555555', groupId: GROUP_NEW },
+    ];
+
+    const clubCustomers = [...baseClubCustomers, ...bigGroupMembers];
+
+    if (path === '/api/club/groups' && req.method === 'GET') {
+      return send(res, 200, clubGroups);
+    }
 
     // ── پلن‌های قابل هدف‌گیری در کد تخفیف (پنل ادمین) ──
     if (
@@ -632,17 +757,36 @@ http
       );
       events.push({ path, phase: 'query', query });
       const search = (query.search ?? '').trim();
-      const filtered = search
-        ? clubCustomers.filter(
-            customer =>
-              customer.fullName.includes(search) ||
-              customer.phone.includes(search),
-          )
-        : clubCustomers;
+      const groupId = query.groupId ?? '';
+
+      /*
+       * فیلتر گروه و جستجو با هم اعمال می‌شوند — دقیقاً مثل بک‌اند واقعی
+       * (`ClubService.listCustomers` هم `groupId` و هم `search` را می‌زند).
+       * اگر یکی را جا می‌گذاشتیم، تستِ «انتخاب گروه» با فیلتری که واقعاً
+       * اعمال نمی‌شود سبز می‌شد — یعنی تست بی‌ارزش.
+       */
+      let filtered = clubCustomers;
+      if (groupId) {
+        filtered = filtered.filter(customer => customer.groupId === groupId);
+      }
+      if (search) {
+        filtered = filtered.filter(
+          customer =>
+            customer.fullName.includes(search) ||
+            customer.phone.includes(search),
+        );
+      }
       const limit = Number(query.limit ?? 10);
       const page = Number(query.page ?? 1);
+      /*
+       * برش صفحه مثل بک‌اند واقعی (`getPagination` + `skip/take`).
+       * برای گروه ۱۵۰ نفره، ۱۰۰ رکورد در پاسخ می‌آید ولی `total` باید ۱۵۰
+       * بماند — همان چیزی که UI برای هشدار «۵۰ نفر جا نشد» لازم دارد. اگر
+       * این‌جا `data` را برش نمی‌دادیم، تست بی‌ارزش سبز می‌شد.
+       */
+      const start = (page - 1) * limit;
       return send(res, 200, {
-        data: filtered,
+        data: filtered.slice(start, start + limit),
         pagination: {
           page,
           limit,

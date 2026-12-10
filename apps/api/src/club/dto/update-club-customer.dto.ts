@@ -9,6 +9,8 @@ import {
 import { IRAN_PHONE_REGEX } from 'src/common/constants/constants';
 import { NormalizeMobile } from 'src/common/utils/phone.util';
 
+import { IsClubBirthDate } from './club-birth-date.validator';
+
 export class UpdateClubCustomerDto {
   @ApiPropertyOptional({ example: 'علی رضایی' })
   @IsOptional()
@@ -36,4 +38,15 @@ export class UpdateClubCustomerDto {
   @IsOptional()
   @IsUUID()
   groupId?: string | null;
+
+  /**
+   * تاریخ تولد (`YYYY-MM-DD`) — `null` تاریخ ثبت‌شده را پاک می‌کند.
+   *
+   * بدون این فیلد، تب «پیامک تولد» برای همیشه خالی می‌ماند: نه راهی برای
+   * ثبت تاریخ تولد بود و نه راهی برای اصلاح تاریخ اشتباه.
+   */
+  @ApiPropertyOptional({ example: '1990-03-21' })
+  @IsOptional()
+  @IsClubBirthDate()
+  birthDate?: string | null;
 }

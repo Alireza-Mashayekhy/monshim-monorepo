@@ -7,8 +7,10 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { BaleNotificationService } from 'src/bale/bale-notification.service';
 import { Booking, BookingStatus } from 'src/booking/entities/booking.entity';
 import { isRuntimeFlagEnabled } from 'src/common/config/runtime-flags';
 import { getPagination, QueryDto } from 'src/common/database/query';
@@ -47,6 +49,16 @@ export class BarberReviewService implements OnModuleInit {
 
     @InjectRepository(Booking)
     private bookingRepo: Repository<Booking>,
+
+    /**
+     * اعلان بله برای ادمین هنگام ثبت نظر «در انتظار تأیید».
+     *
+     * `@Optional()` عمدی است: تست‌های موجود این سرویس را با سه آرگومان
+     * می‌سازند و ماژول بله `@Global` است. اعلان قابلیت جانبی است و نباید
+     * ثبت نظر مشتری را وابسته به پیکربندی بله کند.
+     */
+    @Optional()
+    private readonly baleNotificationService?: BaleNotificationService,
   ) {}
 
   // با راه‌اندازی سرور، میانگین امتیاز همه آرایشگرها از روی نظرات تاییدشده محاسبه می‌شود
@@ -133,6 +145,27 @@ export class BarberReviewService implements OnModuleInit {
 
     const saved = await this.reviewRepo.save(review);
 
+    /*
+     * اعلان ادمین در بله: نظر با `pending` ذخیره شده و تا تأیید در صفحهٔ
+     * عمومی دیده نمی‌شود. بدون این اعلان، صف «نظرات» بی‌صدا پر می‌شد.
+     * `void` + `catch` تا کندی/خطای بله ثبت نظر مشتری را نشکند (نظر همین
+     * حالا ذخیره شده است).
+     */
+    try {
+      void this.baleNotificationService
+        ?.notifyReviewPendingApproval?.({
+          reviewId: saved.id,
+          // ⚠️ روی این entity، `barberId` شناسهٔ **پروفایل** است نه userId.
+          barberProfileId: saved.barberId,
+          customerUserId: saved.customerId,
+          rating: saved.rating,
+          comment: saved.comment,
+        })
+        ?.catch?.(() => undefined);
+    } catch {
+      // شکست اعلان نباید پاسخ موفق ثبت نظر را به خطا تبدیل کند.
+    }
+
     return {
       message: 'نظر شما با موفقیت ثبت شد و پس از تایید ادمین نمایش داده می‌شود',
       data: this.sanitize(saved),
@@ -163,9 +196,94 @@ export class BarberReviewService implements OnModuleInit {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
 
+    /*
+     * ⚠️ `leftJoin` + `addSelect` عمداً جای `leftJoinAndSelect` را گرفته است.
+     *
+     * ستون `password` در `User` با `select: false` علامت نخورده، پس
+     * `leftJoinAndSelect` تمام ستون‌های کاربر — از جمله هش رمز، کد ملی و
+     * ایمیل — را از دیتابیس می‌کشد. این‌جا فقط مسیر **عمومی** است و به
+     * نام و شناسهٔ عددی نیاز دارد؛ هر ستون اضافه، سطح حمله و پهنای باند
+     * بی‌دلیل است. (همین استدلال در `ClubService.listCustomers` هم هست.)
+     */
     const qb = this.reviewRepo
       .createQueryBuilder('review')
-      .leftJoinAndSelect('review.customer', 'customer')
+      .leftJoin('review.customer', 'customer')
+      .addSelect(['customer.id', 'customer.fullName'])
+      .where('review.barberId = :barberId', { barberId: profile.id })
+      .andWhere('review.status = :status', {
+        status: BarberReviewStatus.APPROVED,
+      })
+      .orderBy('review.createdAt', 'DESC');
+
+    const { skip, take } = getPagination(page, limit);
+    qb.skip(skip).take(take);
+
+    const [data, total] = await qb.getManyAndCount();
+
+    return {
+      data: data.map(review => this.sanitizePublic(review)),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  // =========================================================
+  // LIST OWN REVIEWS (برای دراور «نظرها» در داشبورد آرایشگر)
+  // =========================================================
+  /**
+   * نظرهای تاییدشدهٔ آرایشگری که **خودش** لاگین کرده است.
+   *
+   * چرا از `listApprovedForBarber` استفاده نمی‌کنیم؟ آن مسیر عمومی است و
+   * قبل از هر چیز پرچم‌های `isApproved` و `isPubliclyVisible` را چک می‌کند.
+   * نتیجه: آرایشگری که پروفایلش هنوز تایید یا عمومی نشده، در داشبورد خودش
+   * عدد امتیاز را می‌دید (از منبع دیگری) ولی با باز کردن دراور
+   * «آرایشگاه یافت نشد» می‌گرفت. این‌جا صاحب‌حساب مستقیم از روی
+   * `req.user.id` پیدا می‌شود؛ هیچ شناسه‌ای از بیرون پذیرفته نمی‌شود، پس
+   * نمی‌شود با آن نظرهای آرایشگر دیگری را خواند.
+   *
+   * فقط نظرهای `APPROVED` برگردانده می‌شوند — همان چیزی که مشتریها روی
+   * صفحهٔ عمومی می‌بینند. نظرهای `pending`/`rejected` عمداً این‌جا نیستند
+   * تا داشبورد با صفحهٔ عمومی ناهم‌خوان نشود.
+   */
+  async listOwnReviews(ownerUserId: number, query: QueryDto) {
+    const profile = await this.profileRepo.findOne({
+      where: { userId: ownerUserId },
+    });
+
+    /*
+     * پروفایل نداشتن برای کاربر عادی طبیعی است (نه خطا): داشبورد برای هر
+     * کاربرِ لاگین‌شده رندر می‌شود. به‌جای ۴۰۴، لیست خالی می‌دهیم تا
+     * دراور حالت «هنوز نظری ندارید» را نشان دهد، نه پیام خطا.
+     */
+    if (!profile) {
+      /*
+       * `totalPages: 1` عمدی است (نه ۰): مسیر عادی هم برای صفر نتیجه
+       * `Math.ceil(0/limit) = 0` می‌داد و دراور با «صفحهٔ ۱ از ۰» رندر
+       * می‌شد. یک صفحهٔ خالی، صفحه‌بندیِ بی‌معنا نشان نمی‌دهد.
+       */
+      return {
+        data: [],
+        pagination: {
+          page: 1,
+          limit: query.limit ?? 10,
+          total: 0,
+          totalPages: 1,
+        },
+      };
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+
+    // همان محدودسازی ستون‌ها به نام و شناسه — نه هش رمز و کد ملی.
+    const qb = this.reviewRepo
+      .createQueryBuilder('review')
+      .leftJoin('review.customer', 'customer')
+      .addSelect(['customer.id', 'customer.fullName'])
       .where('review.barberId = :barberId', { barberId: profile.id })
       .andWhere('review.status = :status', {
         status: BarberReviewStatus.APPROVED,
@@ -387,14 +505,36 @@ export class BarberReviewService implements OnModuleInit {
     }
   }
 
-  // Public review output deliberately omits account identifiers and moderation
-  // fields; the public endpoint only serves approved reviews.
+  /**
+   * خروجی عمومی یک نظر تاییدشده (صفحهٔ رزرو آرایشگر + نوار نظرات).
+   *
+   * فقط نظرات تاییدشده و فقط فیلدهای عمومی: فیلدهای مدیریتی (`adminNote`،
+   * `status`، `reviewedAt`) بیرون نمی‌روند.
+   *
+   * ⚠️ پیش از این `customer` اصلاً برگردانده نمی‌شد و رابط کاربری به‌ناچار
+   * «کاربر منشیم» نشان می‌داد — یعنی هیچ‌کس نمی‌فهمید نظر از طرف کیست.
+   * حالا نام واقعیِ ثبت‌نام برمی‌گردد، ولی **فقط همین دو فیلد**: نام و
+   * شناسهٔ عددی. شمارهٔ موبایل، کد ملی، ایمیل، هش رمز و بقیهٔ ستون‌های
+   * `User` در این مسیر عمومی بیرون نمی‌روند.
+   *
+   * نام ممکن است خالی باشد (کاربران قدیمی‌تر یا رکوردهایی که از باشگاه
+   * ساخته شده‌اند). این‌جا خالی را «کاربر منشیم» نمی‌کنیم؛ تصمیمِ نمایش
+   * دست رابط کاربری می‌ماند تا لایهٔ API ادعای نام نکند.
+   */
   private sanitizePublic(review: BarberReview) {
+    const customerName = review.customer?.fullName?.trim();
+
     return {
       id: review.id,
       rating: review.rating,
       comment: review.comment,
       createdAt: review.createdAt,
+      customer: customerName
+        ? {
+            id: review.customer?.id,
+            fullName: customerName,
+          }
+        : undefined,
     };
   }
 

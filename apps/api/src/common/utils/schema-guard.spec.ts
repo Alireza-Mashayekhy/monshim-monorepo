@@ -57,6 +57,7 @@ describe('schema guard (ساخت idempotent جدول جامانده)', () => {
       table: 'public_page_discounts',
       created: true,
       addedColumns: [],
+      renamedColumns: [],
       warnings: [],
     });
     expect(runner.createTable).toHaveBeenCalledTimes(1);

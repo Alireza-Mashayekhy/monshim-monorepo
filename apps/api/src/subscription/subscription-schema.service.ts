@@ -5,6 +5,7 @@ import { ensureEntitySchema } from 'src/common/utils/schema-guard.util';
 import { DataSource } from 'typeorm';
 
 import { SmsUsage } from './entities/sms-usage.entity';
+import { SubscriptionPlan } from './entities/subscription-plan.entity';
 
 /**
  * جدول‌هایی که در production با `synchronize = false` ممکن است ساخته نشده باشند
@@ -29,7 +30,23 @@ import { SmsUsage } from './entities/sms-usage.entity';
  * پایگاه داده) و هر خطایی فقط ثبت می‌شود و هرگز مانع بوت‌شدن سرویس نمی‌شود؛
  * در آن صورت درخواست‌ها مثل قبل با خطای مشخص (و نه ۵۰۰ مبهم) پاسخ می‌گیرند.
  */
-const GUARDED_ENTITIES = [SmsUsage];
+/*
+ * ⚠️ `SubscriptionPlan` این‌جا اضافه شد چون مسیرهای **کد تخفیف** به آن
+ * وابسته‌اند و هیچ گاردی نداشت:
+ *
+ *   • `GET /admin/subscriptions/discount-plans` (انتخاب پلن در فرم کد
+ *     تخفیف، پنل ادمین)
+ *   • `POST /public-page/discount/quote` → `findDiscountTargetPlan` که
+ *     `plan_type` را در `WHERE` می‌گذارد
+ *
+ * ستون `plan_type` فقط با فایل `sql/public-page-subscription.sql` اضافه
+ * می‌شود و آن فایل `ALTER TABLE` بدون محافظت است. روی سروری که این فایل را
+ * اجرا نکرده بود، هر سه ای‌پی‌آی کد تخفیف با `ER_BAD_FIELD_ERROR` (۱۰۵۴)
+ * می‌شکست و فیلتر سراسری آن را به **۵۰۳** تبدیل می‌کرد — همان خطای
+ * گزارش‌شده. با این گارد، ستون در بوت اضافه می‌شود و پیام روشن هم لاگ
+ * می‌شود.
+ */
+const GUARDED_ENTITIES = [SmsUsage, SubscriptionPlan];
 
 @Injectable()
 export class SubscriptionSchemaService implements OnApplicationBootstrap {

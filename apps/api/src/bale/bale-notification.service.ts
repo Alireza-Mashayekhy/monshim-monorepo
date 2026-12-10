@@ -44,6 +44,12 @@ const TICKET_PRIORITY_LABELS: Record<string, string> = {
 /** حداکثر طول متن پیام تیکت که در اعلان بله نمایش داده می‌شود */
 const TICKET_MESSAGE_PREVIEW_LENGTH = 1_000;
 
+/** حداکثر طول متن کمپین پیامک در اعلان بله (متن مجاز کمپین ۱۰۰۰ کاراکتر است). */
+const SMS_CAMPAIGN_MESSAGE_PREVIEW_LENGTH = 1_000;
+
+/** حداکثر طول متن نظر مشتری در اعلان بله (متن مجاز نظر ۱۰۰۰ کاراکتر است). */
+const REVIEW_COMMENT_PREVIEW_LENGTH = 700;
+
 /** دادهٔ اعلان «بازپرداخت مشتری در انتظار واریز دستی» — بین سرویس‌های پرداخت مشترک است. */
 export interface CustomerRefundQueuedPayload {
   customerUserId: number;
@@ -51,6 +57,35 @@ export interface CustomerRefundQueuedPayload {
   bookingId: string;
   paymentId?: string;
   amount: number;
+}
+
+/**
+ * دادهٔ اعلان «کمپین پیامک گروهی در انتظار تأیید».
+ *
+ * ⚠️ چرا فقط شناسه و چند عدد و نه خودِ رکورد؟ اعلان باید حتی وقتی
+ * سرویس پیامک/دیتابیس کند است، مسیر ثبت کمپین را قفل نکند؛ خواندن
+ * جزئیات مسئولیت `BaleNotificationService` است و اگر آن شکست بخورد
+ * کاربر هیچ خطایی نمی‌بیند (کمپین ثبت شده).
+ */
+export interface SmsCampaignPendingApprovalPayload {
+  campaignId: string;
+  barberUserId: number;
+  /** تعداد گیرنده‌های اسنپ‌شات‌شده (بدون تکراری) */
+  recipientCount: number;
+  /** تعداد سگمنت هر پیامکِ متن (با قاعدهٔ SMS.ir) */
+  segmentsPerMessage: number;
+  /** متن دلخواه آرایشگر (قبل از برش برای نمایش) */
+  message: string;
+}
+
+/** دادهٔ اعلان «نظر مشتری در انتظار تأیید». */
+export interface BarberReviewPendingApprovalPayload {
+  reviewId: string;
+  /** نکته: `barberId` در این entity شناسهٔ پروفایل است، نه userId */
+  barberProfileId: string;
+  customerUserId: number;
+  rating: number;
+  comment?: string | null;
 }
 
 @Injectable()
@@ -629,6 +664,139 @@ export class BaleNotificationService {
     } catch (error: unknown) {
       this.logger.warn(
         `ارسال اعلان بازپرداخت مشتری به بله ناموفق بود: ${this.describeError(error)}`,
+      );
+    }
+  }
+
+  /**
+   * ۱۱) اعلان «کمپین پیامک گروهی باشگاه در انتظار تأیید»
+   *
+   * جریان محصول: آرایشگر مشتریان و متن را انتخاب می‌کند و کمپین با
+   * `status='pending'` ثبت می‌شود؛ **هیچ پیامکی** تا تأیید ادمین ارسال
+   * نمی‌شود (`SmsCampaignsAdminController.approve`). تا امروز ادمین فقط
+   * اگر اتفاقی صفحهٔ «ارسال پیامک» را باز می‌کرد می‌فهمید درخواستی مانده
+   * است؛ یعنی درخواست کاربر می‌توانست روزها بی‌پاسخ بماند.
+   *
+   * ⚠️ هزینهٔ واقعی هم گزارش می‌شود (`segments × recipients`) چون همین عدد
+   * است که در تأیید از سهمیهٔ آرایشگر کسر می‌شود و ادمین باید پیش از
+   * تأیید بداند چه چیزی مصرف می‌شود.
+   */
+  async notifySmsCampaignPendingApproval(
+    params: SmsCampaignPendingApprovalPayload,
+  ): Promise<void> {
+    if (!this.baleClient.isEnabled() || !params?.campaignId) return;
+
+    try {
+      /*
+       * `SmsCampaignService` این متد را با `void` (بدون await) صدا می‌زند و
+       * خطای تایپ‌اسکریپت را هم با `.catch` می‌گیرد؛ پس هر خطای شبکه/دیتابیس
+       * فقط لاگ می‌شود و ثبت کمپین هرگز به‌خاطر شکست اعلان برنمی‌گردد.
+       */
+      const user = await this.userRepo.findOne({
+        where: { id: params.barberUserId },
+        relations: { barberProfile: true },
+      });
+
+      const barberName =
+        user?.fullName?.trim() || `کاربر #${params.barberUserId}`;
+      const salonName = user?.barberProfile?.salonName?.trim() || '—';
+      const phone = user?.phone || '—';
+
+      const segments = Math.max(1, Number(params.segmentsPerMessage) || 1);
+      const recipients = Math.max(0, Number(params.recipientCount) || 0);
+      const totalSms = segments * recipients;
+
+      const rawMessage = String(params.message ?? '').trim();
+      const messagePreview =
+        rawMessage.length > SMS_CAMPAIGN_MESSAGE_PREVIEW_LENGTH
+          ? `${rawMessage.slice(0, SMS_CAMPAIGN_MESSAGE_PREVIEW_LENGTH).trimEnd()}…`
+          : rawMessage;
+
+      const lines = [
+        '📨 درخواست ارسال پیامک گروهی (در انتظار تأیید)',
+        DIVIDER,
+        `👤 آرایشگر: ${barberName}`,
+        `💈 سالن: ${salonName}`,
+        `📱 موبایل: ${phone}`,
+        '',
+        `👥 تعداد گیرنده: ${formatCount(recipients)} نفر`,
+        `✂️ تعداد بخش هر پیامک: ${formatCount(segments)}`,
+        `💳 مصرف سهمیه در صورت تأیید: ${formatCount(totalSms)} پیامک`,
+        ...(messagePreview ? ['', `💬 متن پیامک: ${messagePreview}`] : []),
+        '',
+        `🆔 شناسه کمپین: ${params.campaignId}`,
+        `🕒 زمان ثبت: ${formatTehranDateTime(new Date())}`,
+        '',
+        '⚠️ تا تأیید شما هیچ پیامکی ارسال نمی‌شود؛ جهت بررسی به پنل مدیریت ← ارسال پیامک مراجعه کنید.',
+      ];
+
+      await this.baleClient.broadcastToAdmins(lines.join('\n'));
+    } catch (error: unknown) {
+      this.logger.warn(
+        `ارسال اعلان کمپین پیامک در انتظار تأیید به بله ناموفق بود: ${this.describeError(error)}`,
+      );
+    }
+  }
+
+  /**
+   * ۱۲) اعلان «نظر مشتری در انتظار تأیید»
+   *
+   * نظرها با `status='pending'` ذخیره می‌شوند و تا تأیید ادمین در صفحهٔ
+   * عمومی آرایشگاه دیده نمی‌شوند (`BarberReviewAdminController.moderate`).
+   * بدون این اعلان، صف بررسی نظرات بی‌صدا پر می‌شد و مشتری‌ها فکر
+   * می‌کردند نظرشان ثبت نشده است.
+   */
+  async notifyReviewPendingApproval(
+    params: BarberReviewPendingApprovalPayload,
+  ): Promise<void> {
+    if (!this.baleClient.isEnabled() || !params?.reviewId) return;
+
+    try {
+      const customer = await this.userRepo.findOne({
+        where: { id: params.customerUserId },
+      });
+
+      const customerName =
+        customer?.fullName?.trim() || `کاربر #${params.customerUserId}`;
+      const customerPhone = customer?.phone || '—';
+
+      // ⚠️ `barberId` روی نظر، شناسهٔ **پروفایل** است نه userId؛ جست‌وجو با
+      // userId هیچ‌وقت نتیجه نمی‌داد و نام سالن همیشه «—» می‌ماند.
+      const profile = await this.barberProfileRepo.findOne({
+        where: { id: params.barberProfileId },
+        relations: { user: true },
+      });
+      const salonName = profile?.salonName?.trim() || '—';
+      const barberName = profile?.user?.fullName?.trim() || '—';
+
+      const rating = Math.max(1, Math.min(5, Number(params.rating) || 1));
+      const rawComment = String(params.comment ?? '').trim();
+      const commentPreview =
+        rawComment.length > REVIEW_COMMENT_PREVIEW_LENGTH
+          ? `${rawComment.slice(0, REVIEW_COMMENT_PREVIEW_LENGTH).trimEnd()}…`
+          : rawComment;
+
+      const lines = [
+        '⭐ نظر جدید در انتظار تأیید',
+        DIVIDER,
+        `👤 مشتری: ${customerName}`,
+        `📱 موبایل: ${customerPhone}`,
+        '',
+        `💈 سالن: ${salonName}`,
+        `✂️ آرایشگر: ${barberName}`,
+        `🌟 امتیاز: ${toFaDigits(String(rating))} از ۵`,
+        ...(commentPreview ? ['', `💬 متن نظر: ${commentPreview}`] : []),
+        '',
+        `🆔 شناسه نظر: ${params.reviewId}`,
+        `🕒 زمان ثبت: ${formatTehranDateTime(new Date())}`,
+        '',
+        '⚠️ تا تأیید شما این نظر در صفحهٔ عمومی نمایش داده نمی‌شود؛ پنل مدیریت ← نظرات.',
+      ];
+
+      await this.baleClient.broadcastToAdmins(lines.join('\n'));
+    } catch (error: unknown) {
+      this.logger.warn(
+        `ارسال اعلان نظر در انتظار تأیید به بله ناموفق بود: ${this.describeError(error)}`,
       );
     }
   }

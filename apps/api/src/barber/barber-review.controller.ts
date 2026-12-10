@@ -18,6 +18,23 @@ import { CreateBarberReviewDto } from './dto/create-barber-review.dto';
 export class BarberReviewController {
   constructor(private readonly reviewService: BarberReviewService) {}
 
+  /**
+   * نظرهای خودِ آرایشگر برای دراور داشبورد.
+   *
+   * ⚠️ ترتیب مسیرها مهم است: این مسیر باید **قبل از** `@Get(':id/reviews')`
+   * تعریف شود، وگرنه `:id` مقدار «reviews» را می‌گیرد و درخواست هیچ‌وقت به
+   * این متد نمی‌رسد. (تست `barber-reviews-own-route.spec.ts` همین را
+   * می‌سنجد.)
+   *
+   * شناسه از `@Req` می‌آید، نه از مسیر: هیچ `:id`ی از بیرون پذیرفته
+   * نمی‌شود، پس با دست‌کاری آدرس نمی‌شود نظر آرایشگر دیگری را خواند.
+   */
+  @Get('reviews/own')
+  @UseGuards(AuthGuard)
+  listOwn(@Req() req: any, @Query() query: QueryDto) {
+    return this.reviewService.listOwnReviews(req.user.id, query);
+  }
+
   // لیست نظرات تاییدشده یک آرایشگر
   @Get(':id/reviews')
   listApproved(@Param('id') id: string, @Query() query: QueryDto) {

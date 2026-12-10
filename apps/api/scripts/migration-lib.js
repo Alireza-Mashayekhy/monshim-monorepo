@@ -1,0 +1,439 @@
+/**
+ * منطق خالصِ اجراکنندهٔ مهاجرت — بدون اتصال به دیتابیس.
+ *
+ * چرا جدا از اسکریپت؟ چون این منطق تصمیم‌های خطرناکی می‌گیرد (کدام دستور
+ * قابل اجرای دوباره است، کدام خطا بی‌خطر است، کدام فایل رد می‌شود) و اگر
+ * فقط داخل `scripts/apply-migrations.js` باشد، تنها راه آزمودنش اجرای واقعی
+ * روی یک MySQL است. این‌جا هر تصمیم تابع خالص است و با تست سنجیده می‌شود.
+ *
+ * ⚠️ باگی که همین جداسازی پیدا کرد:
+ *   نسخهٔ اول کل فایل را یک‌جا با `multipleStatements` اجرا می‌کرد. اگر وسط
+ *   `booking-manual-columns.sql` (که ۷ دستور `ADD COLUMN` دارد) سه ستون از قبل
+ *   باشند، MySQL روی **اولین** `Duplicate column` کل فایل را رها می‌کند و بقیهٔ
+ *   ستون‌ها هرگز ساخته نمی‌شوند — ولی اسکریپت خطا را «از قبل اعمال شده»
+ *   تفسیر می‌کرد و ادامه می‌داد. نتیجه: اسکیما نیمه‌کاره و گزارش سبز.
+ *   راه‌حل: دستورها جداجدا اجرا می‌شوند.
+ */
+
+'use strict';
+
+/* ─────────────────────────── خطاهای بی‌خطر ─────────────────────────── */
+
+/**
+ * کدهای خطای MySQL که معنی‌شان «این تغییر قبلاً اعمال شده» است.
+ *
+ * - 1050 ER_TABLE_EXISTS_ERROR — جدول هست
+ * - 1060 ER_DUP_FIELDNAME — ستون هست
+ * - 1061 ER_DUP_KEYNAME — index/key هست
+ * - 1062 ER_DUP_ENTRY — ردیف تکراری
+ * - 1091 ER_CANT_DROP_FIELD_OR_KEY — ستونی که می‌خواهند حذف کنند نیست
+ * - 1826 ER_FK_DUP_NAME — نام کلید خارجی تکراری
+ */
+const BENIGN_ERRNOS = new Set([1050, 1060, 1061, 1062, 1091, 1826]);
+
+/** آیا این خطا یعنی «قبلاً انجام شده» (و نه «شکست واقعی»)؟ */
+function isBenignError(error) {
+  if (!error) return false;
+  return BENIGN_ERRNOS.has(error.errno);
+}
+
+/* ─────────────────────── تقسیم فایل به دستورها ─────────────────────── */
+
+/**
+ * فایل SQL را به دستورهای جداگانه می‌شکند.
+ *
+ * الزامات واقعی این پروژه که `split(';')` نمی‌فهمد:
+ *   • کامنت `--` تا آخر خط
+ *   • کامنت بلوکی `/* … *\/`
+ *   • رشته‌های `'...'` که خودشان `;` و `--` دارند (توضیحات فارسی پلن‌ها)
+ *   • `''` (escape استاندارد MySQL) و `\'`
+ *   • بک‌تیک: `` `durationDays` ``
+ *
+ * @returns {{ text: string, kind: string }[]}
+ */
+function splitStatements(sql) {
+  const statements = [];
+  let current = '';
+  let i = 0;
+  const n = sql.length;
+
+  while (i < n) {
+    const ch = sql[i];
+
+    // کامنت خطی: «-- » یا «--» در انتهای خط
+    if (ch === '-' && sql[i + 1] === '-' &&
+        (i + 2 >= n || /\s/.test(sql[i + 2]))) {
+      while (i < n && sql[i] !== '\n') i++;
+      continue;
+    }
+
+    // کامنت بلوکی
+    if (ch === '/' && sql[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+
+    // رشته
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      current += ch;
+      i++;
+      while (i < n) {
+        if (sql[i] === '\\' && quote === "'") {
+          current += sql[i] + (sql[i + 1] === undefined ? '' : sql[i + 1]);
+          i += 2;
+          continue;
+        }
+        if (sql[i] === quote) {
+          if (sql[i + 1] === quote) {
+            current += quote + quote;
+            i += 2;
+            continue;
+          }
+          current += quote;
+          i++;
+          break;
+        }
+        current += sql[i];
+        i++;
+      }
+      continue;
+    }
+
+    // بک‌تیک
+    if (ch === '`') {
+      current += ch;
+      i++;
+      while (i < n && sql[i] !== '`') current += sql[i++];
+      if (i < n) { current += '`'; i++; }
+      continue;
+    }
+
+    // جداکننده
+    if (ch === ';') {
+      if (current.trim()) statements.push(makeStatement(current));
+      current = '';
+      i++;
+      continue;
+    }
+
+    current += ch;
+    i++;
+  }
+
+  if (current.trim()) statements.push(makeStatement(current));
+  return statements;
+}
+
+/** نوع دستور — برای گزارش و برای تصمیم «قابل اجرای دوباره؟» */
+const KIND_PATTERNS = [
+  [/^SET\b/i, 'set'],
+  [/^PREPARE\b/i, 'prepare'],
+  [/^EXECUTE\b/i, 'execute'],
+  [/^DEALLOCATE\b/i, 'deallocate'],
+  [/^CREATE\s+TABLE\b/i, 'create-table'],
+  [/^ALTER\s+TABLE\b/i, 'alter-table'],
+  [/^CREATE\s+(UNIQUE\s+)?INDEX\b/i, 'create-index'],
+  [/^INSERT\b/i, 'insert'],
+  [/^UPDATE\b/i, 'update'],
+  [/^DELETE\b/i, 'delete'],
+  [/^DROP\b/i, 'drop'],
+  [/^SELECT\b/i, 'select'],
+];
+
+function statementKind(text) {
+  for (const [pattern, kind] of KIND_PATTERNS) {
+    if (pattern.test(text)) return kind;
+  }
+  return 'other';
+}
+
+function makeStatement(raw) {
+  const text = raw.trim();
+  return { text, kind: statementKind(text) };
+}
+
+/* ─────────────────────── دسته‌بندی فایل‌ها ─────────────────────── */
+
+/**
+ * کامنت‌های SQL را حذف می‌کند.
+ *
+ * ⚠️ بدون این کار، `club-customers.sql` به‌خاطر **متن توضیحش**
+ * («`club-customers-full-name.sql` ... `DROP COLUMN firstName` دارد»)
+ * به‌عنوان فایل مخرب علامت می‌خورد — در حالی که هیچ DROP واقعی ندارد.
+ * همین باعث شد در آزمون end-to-end هشدار اشتباه داده شود.
+ */
+function stripComments(sql) {
+  let out = '';
+  let i = 0;
+  const n = sql.length;
+  while (i < n) {
+    const ch = sql[i];
+    if (ch === '-' && sql[i + 1] === '-' &&
+        (i + 2 >= n || /\s/.test(sql[i + 2]))) {
+      while (i < n && sql[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && sql[i + 1] === '*') {
+      i += 2;
+      while (i < n && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      out += ch; i++;
+      while (i < n) {
+        if (sql[i] === '\\' && quote === "'") { out += sql[i] + (sql[i + 1] ?? ''); i += 2; continue; }
+        if (sql[i] === quote) {
+          if (sql[i + 1] === quote) { out += quote + quote; i += 2; continue; }
+          out += quote; i++; break;
+        }
+        out += sql[i]; i++;
+      }
+      continue;
+    }
+    out += ch; i++;
+  }
+  return out;
+}
+
+/**
+ * آیا این فایل «یک‌بارمصرف» است؟ یعنی دستور `ALTER TABLE` دارد که داخل گارد
+ * وجودی (`SET @x := IF(EXISTS(...), 'SELECT 1', 'ALTER ...')` + PREPARE)
+ * نیست.
+ *
+ * فایل‌های یک‌بارمصرف را نمی‌شود کورکورانه دوباره اجرا کرد؛ ولی با اجرای
+ * دستور‌به‌دستور، خطای `Duplicate column` روی هر دستور بی‌خطر است و بقیه
+ * همچنان اجرا می‌شوند — که همان رفتار درست است.
+ */
+function analyzeFile(sql) {
+  const statements = splitStatements(sql);
+  const kinds = new Set(statements.map(s => s.kind));
+  const plain = statements.filter(s => s.kind === 'alter-table');
+
+  // فقط SQL اجرایی بررسی می‌شود، نه کامنت‌ها.
+  const code = stripComments(sql);
+
+  // ALTER داخل رشتهٔ PREPARE است، پس در دستورهای سطح‌بالا دیده نمی‌شود.
+  const altersInsidePrepare = /'[^']*ALTER\s+TABLE[^']*'/i.test(code);
+
+  const destructive = [];
+  if (/\bDROP\s+TABLE\b/i.test(code)) destructive.push('DROP TABLE');
+  if (/\bDROP\s+COLUMN\b/i.test(code)) destructive.push('DROP COLUMN');
+  if (/\bRENAME\s+COLUMN\b/i.test(code)) destructive.push('RENAME COLUMN');
+  if (/\bDELETE\s+FROM\b/i.test(code)) destructive.push('DELETE');
+  if (/\bTRUNCATE\b/i.test(code)) destructive.push('TRUNCATE');
+
+  return {
+    statements,
+    statementCount: statements.length,
+    kinds,
+    /** `ALTER TABLE` در سطح بالا — یعنی اجرای دوباره خطای تکراری می‌دهد */
+    requiresReplayTolerance: plain.length > 0,
+    /** ALTER فقط داخل گارد وجودی — کاملاً idempotent */
+    guardedAlter: altersInsidePrepare,
+    destructive,
+    needsSession: kinds.has('set') && (kinds.has('prepare') || kinds.has('execute')),
+  };
+}
+
+/* ─────────────────────── بررسی پیش‌نیازها ─────────────────────── */
+
+/**
+ * فهرست جدول‌های پایه — از هیچ فایل `sql/` ساخته نمی‌شوند.
+ *
+ * اگر یکی از این‌ها نباشد، همهٔ `ALTER`ها با `ER_NO_SUCH_TABLE` می‌شکنند.
+ * پس اسکریپت قبل از هر کاری این را چک می‌کند و اگر ناقص بود **هیچ فایلی**
+ * اجرا نمی‌کند.
+ */
+const BASE_TABLES = [
+  'user', 'bookings', 'barber_profile', 'subscription_plans',
+  'user_subscriptions', 'cities', 'provinces',
+];
+
+/**
+ * @param {{hasTable: (t:string)=>boolean, hasColumn:(t:string,c:string)=>boolean}} probe
+ * @param {Array} steps
+ * @returns {{ runnable: Array, skipped: Array, blockedBase: string[] }}
+ */
+function planSteps(probe, steps) {
+  const runnable = [];
+  const skipped = [];
+  const blockedBase = [];
+  const base = steps.find(s => s.base);
+
+  if (base) {
+    for (const table of base.tables) {
+      if (!probe.hasTable(table)) blockedBase.push(table);
+    }
+  }
+
+  for (const step of steps) {
+    if (!step.file) continue;
+
+    const missing = (step.requires || []).filter(t => !probe.hasTable(t));
+    if (missing.length) {
+      skipped.push({ file: step.file, reason: `جدول پیش‌نیاز نیست: ${missing.join('، ')}` });
+      continue;
+    }
+
+    if (step.skipIfColumn &&
+        probe.hasColumn(step.skipIfColumn.table, step.skipIfColumn.column)) {
+      skipped.push({
+        file: step.file,
+        reason: `${step.skipIfColumn.table}.${step.skipIfColumn.column} از قبل هست`,
+      });
+      continue;
+    }
+
+    /*
+     * `requireColumn`: فایل فقط وقتی معنی دارد که یک ستون **قدیمی** هنوز
+     * باشد — مثلاً مهاجرت `firstName/lastName → fullName` که در پایان
+     * ستون‌های قدیمی را حذف می‌کند. اگر اجرا شود و ستون قدیمی نباشد،
+     * `DROP COLUMN` خطا می‌دهد؛ و اگر دوباره اجرا شود، داده‌ای برای حذف
+     * نیست ولی فایل بی‌دلیل DDL می‌زند.
+     */
+    if (step.requireColumn &&
+        !probe.hasColumn(step.requireColumn.table, step.requireColumn.column)) {
+      skipped.push({
+        file: step.file,
+        reason: `${step.requireColumn.table}.${step.requireColumn.column} وجود ندارد — مهاجرت لازم نیست`,
+      });
+      continue;
+    }
+
+    runnable.push(step);
+  }
+
+  return { runnable, skipped, blockedBase };
+}
+
+/**
+ * اجرای دستورهای یک فایل با تحمل خطاهای «قبلاً انجام شده».
+ *
+ * ⚠️ نکتهٔ کلیدی: هر دستور **جدا** اجرا می‌شود. اگر یک دستور `Duplicate
+ * column` بدهد، آن یکی رد می‌شود و بقیه ادامه می‌یابند. اجرای کل فایل به‌صورت
+ * یک `query()` باعث می‌شود MySQL روی اولین خطا بقیه را رها کند.
+ *
+ * @param {string} sql محتوای فایل
+ * @param {(statement: string) => Promise<void>} execute
+ * @param {{ dryRun?: boolean }} [options]
+ * @returns {Promise<{ applied: number, alreadyDone: number, errors: Array, perStatement: Array }>}
+ */
+async function runFile(sql, execute, options = {}) {
+  const { statements } = analyzeFile(sql);
+  let applied = 0;
+  let alreadyDone = 0;
+  const errors = [];
+  const perStatement = [];
+
+  for (const statement of statements) {
+    if (options.dryRun) {
+      perStatement.push({ kind: statement.kind, status: 'dry-run' });
+      continue;
+    }
+    try {
+      await execute(statement.text);
+      applied++;
+      perStatement.push({ kind: statement.kind, status: 'applied' });
+    } catch (error) {
+      if (isBenignError(error)) {
+        alreadyDone++;
+        perStatement.push({ kind: statement.kind, status: 'already-done', errno: error.errno });
+        continue;
+      }
+      errors.push({ statement, error });
+      perStatement.push({ kind: statement.kind, status: 'failed', errno: error.errno });
+      // خطای واقعی: همین فایل را رها کن (ترتیب وابستگی ممکن است به آن بند باشد)
+      break;
+    }
+  }
+
+  return { applied, alreadyDone, errors, perStatement };
+}
+
+/**
+ * ردیف‌هایی که برخلاف نامشان، «MISSING» برایشان **درست** است.
+ *
+ * `PRE-DEPLOY-CHECK` سه نوع ردیف دارد:
+ *   ۱. ستون/جدولی که باید **باشد** → `MISSING` یعنی مشکل.
+ *   ۲. جدولی که گارد بوت (onModuleInit) می‌سازد، نه `sql/` → بعد از اجرای
+ *      این اسکریپت هم `MISSING` می‌ماند و طبیعی است؛ سرویس در بوت می‌سازدش.
+ *   ۳. ستون **قدیمی** camelCase که باید rename شده باشد → بودنش مشکل است،
+ *      پس `MISSING` یعنی **سالم**. اگر این‌ها را «مشکل» بشماریم، اپراتور
+ *      دنبال باگی می‌گردد که وجود ندارد.
+ */
+const GUARDED_AT_BOOT = [
+  'barber_profile.pending_changes',
+  'barber_profile.pending_status',
+  'barber_profile.pending_rejection_reason',
+  'site_settings.commission_mode',
+  'site_settings.commission_tiers',
+  'site_settings.commission_max_amount',
+];
+
+/** ردیف‌هایی که MISSING بودنشان یعنی «سالم» (ستون قدیمی که نباید باشد). */
+const LEGACY_MUST_BE_ABSENT = [
+  'customer_groups.isDefault',
+  'club_sms_campaigns.messageIds',
+];
+
+/**
+ * تحلیل نتیجهٔ `PRE-DEPLOY-CHECK.sql` با تفکیک «مشکل واقعی» از «طبیعی».
+ *
+ * @param {Array<{requirement: string, status: string}>} rows
+ */
+function summarizeCheck(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const isGuarded = req => GUARDED_AT_BOOT.some(g => req.startsWith(g));
+  const isLegacy = req => LEGACY_MUST_BE_ABSENT.some(l => req.startsWith(l));
+
+  const missing = [];
+  const discovered = [];
+  const problems = [];
+
+  for (const row of list) {
+    const req = String(row.requirement ?? '');
+    const ok = String(row.status) === 'OK';
+    if (isLegacy(req)) {
+      // ستون قدیمی نباید باشد: OK یعنی هنوز هست → مشکل
+      if (ok) problems.push({ ...row, reason: 'ستون قدیمی camelCase هنوز هست (باید rename شود)' });
+      else discovered.push(row);
+      continue;
+    }
+    if (ok) continue;
+    if (isGuarded(req)) {
+      // گارد بوت می‌سازدش — مشکل اسکریپت نیست
+      discovered.push(row);
+      continue;
+    }
+    missing.push(row);
+    problems.push(row);
+  }
+
+  return {
+    total: list.length,
+    missing,
+    discovered,
+    problems,
+    ok: problems.length === 0,
+  };
+}
+
+module.exports = {
+  BENIGN_ERRNOS,
+  BASE_TABLES,
+  isBenignError,
+  splitStatements,
+  stripComments,
+  statementKind,
+  analyzeFile,
+  planSteps,
+  runFile,
+  summarizeCheck,
+  GUARDED_AT_BOOT,
+  LEGACY_MUST_BE_ABSENT,
+};

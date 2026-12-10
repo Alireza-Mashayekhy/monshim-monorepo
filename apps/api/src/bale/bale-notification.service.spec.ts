@@ -428,4 +428,140 @@ describe('BaleNotificationService', () => {
 
     expect(baleClient.broadcastToAdmins).not.toHaveBeenCalled();
   });
+
+  /**
+   * صف‌های تأیید پنل ادمین — نمونهٔ گزارش‌شده: «مرکز پیامک باشگاه».
+   *
+   * این دو صف پیش از این هیچ اعلانی نداشتند؛ یعنی درخواست کاربر می‌توانست
+   * روزها در پنل بماند بدون اینکه ادمین خبردار شود.
+   */
+  describe('اعلان صف‌های تأیید پنل ادمین', () => {
+    it('کمپین پیامک در انتظار تأیید را با هزینهٔ واقعی سهمیه اعلان می‌کند', async () => {
+      const { service, baleClient } = buildSetup(true);
+
+      await service.notifySmsCampaignPendingApproval({
+        campaignId: 'camp-1',
+        barberUserId: 10,
+        recipientCount: 12,
+        segmentsPerMessage: 2,
+        message: 'سلام {{customerName}} عزیز، تخفیف ویژه داریم',
+      });
+
+      expect(baleClient.broadcastToAdmins).toHaveBeenCalledTimes(1);
+      const sentText = baleClient.broadcastToAdmins.mock.calls[0][0] as string;
+
+      expect(sentText).toContain('درخواست ارسال پیامک گروهی');
+      expect(sentText).toContain('در انتظار تأیید');
+      expect(sentText).toContain('علی رضایی');
+      expect(sentText).toContain('پیرایش رویال');
+      // ۱۲ گیرنده × ۲ سگمنت = ۲۴ پیامک از سهمیه
+      expect(sentText).toContain('۱۲');
+      expect(sentText).toContain('۲۴');
+      expect(sentText).toContain('تخفیف ویژه');
+      expect(sentText).toContain('camp-1');
+      // مهم: صراحت اینکه تا تأیید هیچ پیامکی نمی‌رود
+      expect(sentText).toContain('تا تأیید شما هیچ پیامکی ارسال نمی‌شود');
+    });
+
+    it('متن بلند کمپین را کوتاه می‌کند و پیام را از سقف بله رد نمی‌کند', async () => {
+      const { service, baleClient } = buildSetup(true);
+
+      await service.notifySmsCampaignPendingApproval({
+        campaignId: 'camp-2',
+        barberUserId: 10,
+        recipientCount: 1,
+        segmentsPerMessage: 1,
+        message: 'ا'.repeat(5_000),
+      });
+
+      const sentText = baleClient.broadcastToAdmins.mock.calls[0][0] as string;
+      expect(sentText).toContain('…');
+      expect(sentText.length).toBeLessThan(4_000);
+    });
+
+    it('نظر جدید در انتظار تأیید را با امتیاز و نام سالن اعلان می‌کند', async () => {
+      const { service, baleClient, barberProfileRepo } = buildSetup(true);
+
+      // ⚠️ روی این مسیر جست‌وجو با شناسهٔ پروفایل است، نه userId.
+      barberProfileRepo.findOne.mockResolvedValue({
+        id: 'bp-1',
+        salonName: 'پیرایش رویال',
+        user: { fullName: 'علی رضایی' },
+      });
+
+      await service.notifyReviewPendingApproval({
+        reviewId: 'rev-1',
+        barberProfileId: 'bp-1',
+        customerUserId: 10,
+        rating: 4,
+        comment: 'برخورد عالی و سالن تمیز',
+      });
+
+      expect(barberProfileRepo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'bp-1' } }),
+      );
+      const sentText = baleClient.broadcastToAdmins.mock.calls[0][0] as string;
+      expect(sentText).toContain('نظر جدید در انتظار تأیید');
+      expect(sentText).toContain('علی رضایی');
+      expect(sentText).toContain('پیرایش رویال');
+      expect(sentText).toContain('از ۵');
+      expect(sentText).toContain('برخورد عالی');
+      expect(sentText).toContain('rev-1');
+      expect(sentText).toContain('تا تأیید شما این نظر در صفحهٔ عمومی');
+    });
+
+    it('نظر بدون متن هم اعلان می‌شود (امتیاز تنها)', async () => {
+      const { service, baleClient } = buildSetup(true);
+
+      await service.notifyReviewPendingApproval({
+        reviewId: 'rev-2',
+        barberProfileId: 'bp-1',
+        customerUserId: 10,
+        rating: 5,
+        comment: null,
+      });
+
+      const sentText = baleClient.broadcastToAdmins.mock.calls[0][0] as string;
+      expect(sentText).toContain('نظر جدید در انتظار تأیید');
+      expect(sentText).not.toContain('متن نظر');
+    });
+
+    it('خطای دیتابیس هنگام ساخت اعلان، پیام نمی‌فرستد و throw نمی‌کند', async () => {
+      const { service, userRepo, baleClient } = buildSetup(true);
+      userRepo.findOne.mockRejectedValue(new Error('db down'));
+
+      // نباید throw شود: مسیر ثبت کمپین/نظر به این اعلان وابسته نیست.
+      await expect(
+        service.notifySmsCampaignPendingApproval({
+          campaignId: 'camp-3',
+          barberUserId: 10,
+          recipientCount: 1,
+          segmentsPerMessage: 1,
+          message: 'متن',
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(baleClient.broadcastToAdmins).not.toHaveBeenCalled();
+    });
+
+    it('وقتی ربات بله غیرفعال است هیچ‌کدام از اعلان‌های تأیید ارسال نمی‌شود', async () => {
+      const { service, baleClient } = buildSetup(false);
+
+      await service.notifySmsCampaignPendingApproval({
+        campaignId: 'camp-4',
+        barberUserId: 10,
+        recipientCount: 3,
+        segmentsPerMessage: 1,
+        message: 'متن',
+      });
+      await service.notifyReviewPendingApproval({
+        reviewId: 'rev-3',
+        barberProfileId: 'bp-1',
+        customerUserId: 10,
+        rating: 5,
+      });
+
+      expect(baleClient.broadcastToAdmins).not.toHaveBeenCalled();
+    });
+  });
 });

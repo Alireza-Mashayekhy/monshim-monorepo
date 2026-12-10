@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS club_customers (
   -- نام کامل در لحظهٔ ثبت (اسنپ‌شات، تا تغییر نام کاربر سابقه را عوض نکند)
   fullName VARCHAR(160) NOT NULL,
   phone VARCHAR(11) NOT NULL,
+  -- تاریخ تولد میلادی — مبنای «پیامک تولد». nullable چون اکثر آرایشگرها
+  -- هنگام افزودن سریع مشتری تاریخ تولد را نمی‌دانند و باید بعداً اضافه شود.
+  birth_date DATE NULL,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
     ON UPDATE CURRENT_TIMESTAMP(6),
@@ -64,8 +67,14 @@ CREATE TABLE IF NOT EXISTS club_customers (
   KEY IDX_club_customers_group (group_id),
   CONSTRAINT FK_club_customers_barber FOREIGN KEY (barber_id)
     REFERENCES barber_profile (id) ON DELETE CASCADE,
+  -- ⚠️ نام جدول `user` است، نه `users`: TypeORM از نام کلاس entity استفاده
+  -- می‌کند (`@Entity() User` → جدول `user`) و هیچ naming strategy سراسری
+  -- snake_case/جمع‌ساز در این پروژه وجود ندارد. اگر `users` بنویسیم، MySQL
+  -- کل CREATE TABLE را با «ERROR 1824: Failed to open the referenced table
+  -- 'users'» رد می‌کند و **هیچ‌کدام** از جدول‌های باشگاه ساخته نمی‌شوند
+  -- (نتیجه: هر سه تب پیامک باشگاه ۵۰۳).
   CONSTRAINT FK_club_customers_customer FOREIGN KEY (customer_id)
-    REFERENCES users (id) ON DELETE CASCADE,
+    REFERENCES user (id) ON DELETE CASCADE,
   -- حذف گروه، مشتری را حذف نمی‌کند — فقط از گروه خارج می‌شود.
   CONSTRAINT FK_club_customers_group FOREIGN KEY (group_id)
     REFERENCES customer_groups (id) ON DELETE SET NULL

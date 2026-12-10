@@ -18,6 +18,46 @@ FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
   AND COLUMN_NAME = 'starts_at'
 
+-- ستون‌هایی که نبودشان *همهٔ* ای‌پی‌آی‌های کد تخفیف را ۵۰۳ می‌کند
+UNION ALL
+SELECT 'public_page_discounts.applicable_to (کاربرد کد تخفیف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'applicable_to'
+
+UNION ALL
+SELECT 'public_page_discounts.applicable_plan_ids (محدودکردن کد به پلن)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'applicable_plan_ids'
+
+UNION ALL
+SELECT 'discount_usages.purpose (کاربرد مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_usages'
+  AND COLUMN_NAME = 'purpose'
+
+UNION ALL
+SELECT 'discount_usages.payment_id (کلید idempotency مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_usages'
+  AND COLUMN_NAME = 'payment_id'
+
+-- ⚠️ ریشهٔ دیگر ۵۰۳ کد تخفیف: هر سه مسیر (لیست کدها در پنل، انتخاب پلن،
+-- و quote) به `subscription_plans.plan_type` نیاز دارند. این ستون فقط با
+-- `sql/public-page-subscription.sql` اضافه می‌شود و گارد بوت هم تازه اضافه
+-- شده؛ چک دستی زودتر و صریح‌تر خبر می‌دهد.
+UNION ALL
+SELECT 'subscription_plans.plan_type (الزامی برای کد تخفیف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription_plans'
+  AND COLUMN_NAME = 'plan_type'
+
 UNION ALL
 SELECT 'user_subscriptions.status reserved (اجرای migration پیش از deploy)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
@@ -252,4 +292,93 @@ UNION ALL
 SELECT 'club_automatic_sms_settings (table — پیامک خودکار باشگاه)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings';
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_settings'
+
+UNION ALL
+SELECT 'club_automatic_sms_logs (table — لاگ پیامک تولد/ترمیم)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_logs'
+
+-- ----------------------------------------------------------------------------
+-- ستون‌های حیاتی باشگاه مشتریان
+--
+-- دو دستهٔ جدا دارند و هر دو کل دراور «مرکز پیامک باشگاه» را از کار می‌انداختند:
+--  ۱. ستون‌هایی که نام entity با نام SQL فرق داشت `isDefault` در برابر
+--     `is_default` و `messageIds` در برابر `message_ids`. نتیجه ER_BAD_FIELD_ERROR
+--     و ۵۰۳ (زیرساخت پایگاه داده آماده نیست) روی هر سه تب.
+--  ۲. ستون `birth_date` که اصلاً وجود نداشت؛ بدونش تب «تولد» همیشه خالی است.
+--
+-- اگر MISMATCH دیدید: با ENABLE_SCHEMA_MUTATIONS=true یک‌بار سرویس را بالا
+-- بیاورید (ClubSchemaService ستون قدیمی را تغییر نام می‌دهد و ستون جامانده را
+-- اضافه می‌کند) یا sql/club-customers-birth-date.sql را اجرا کنید.
+-- ----------------------------------------------------------------------------
+UNION ALL
+SELECT 'customer_groups.is_default (ستون — نه isDefault؛ نام اشتباه = ۵۰۳)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_groups'
+  AND COLUMN_NAME = 'is_default'
+
+UNION ALL
+SELECT 'customer_groups.isDefault (ستون قدیمی camelCase — باید rename شود به is_default)',
+       IF(COUNT(*) = 0, 'OK', 'LEGACY')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_groups'
+  AND COLUMN_NAME = 'isDefault'
+
+UNION ALL
+SELECT 'club_sms_campaigns.message_ids (ستون — نه messageIds؛ نام اشتباه = ۵۰۳)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_sms_campaigns'
+  AND COLUMN_NAME = 'message_ids'
+
+UNION ALL
+SELECT 'club_sms_campaigns.messageIds (ستون قدیمی camelCase — باید rename شود به message_ids)',
+       IF(COUNT(*) = 0, 'OK', 'LEGACY')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_sms_campaigns'
+  AND COLUMN_NAME = 'messageIds'
+
+UNION ALL
+SELECT 'club_customers.birth_date (ستون — تاریخ تولد؛ بدونش تب «تولد» خالی است)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_customers'
+  AND COLUMN_NAME = 'birth_date'
+
+UNION ALL
+SELECT 'club_customers.fullName (ستون — نام کامل، نام entity با SQL یکی است)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_customers'
+  AND COLUMN_NAME = 'fullName'
+
+UNION ALL
+SELECT 'user (table — جدول کاربران؛ SQLهای قبلی اشتباهاً users می‌نوشتند)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user'
+
+-- ⚠️ `barber_profile.slug` تنها ستونی است که **هیچ گارد بوت ندارد** و از هیچ
+-- فایل دیگری هم ساخته نمی‌شود: فقط بخش ۳ فایل `sql/public-page.sql`. بدون آن،
+-- صفحهٔ عمومی آرایشگر (`/provider/[slug]`) و `sitemap.xml` با
+-- `ER_BAD_FIELD_ERROR` می‌شکنند. (بقیهٔ ستون‌های `barber_profile` در گارد
+-- `BarberService.onModuleInit` هستند.)
+UNION ALL
+SELECT 'barber_profile.slug (آدرس صفحهٔ عمومی — تنها ستونِ بی‌گاردِ پروفایل)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profile'
+  AND COLUMN_NAME = 'slug'
+
+-- `status` باید مقدار `reserved` را داشته باشد. نبودش خرید اشتراک را می‌شکند
+-- (`ERROR 1265: Data truncated for column 'status'`). فایل
+-- `sql/user-subscription-reserved.sql` این را درست می‌کند.
+UNION ALL
+SELECT 'user_subscriptions.status ← reserved (خرید اشتراک)',
+       IF(COLUMN_TYPE LIKE '%''reserved''%', 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_subscriptions'
+  AND COLUMN_NAME = 'status';

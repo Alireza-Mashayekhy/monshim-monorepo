@@ -20,6 +20,7 @@ import {
   getMyBarberReviews,
   getMyReferralCode,
   getMyReferrals,
+  getOwnBarberReviews,
   getWorkHours,
   updateBarberPortfolio,
   updateBarberProfile,
@@ -341,6 +342,26 @@ export const useBarberReviews = (
     queryFn: () => getBarberReviews(barberId, params),
     enabled: barberId !== undefined && barberId !== null && barberId !== '',
     initialData: params?.page === 1 ? (initialData ?? undefined) : undefined,
+    staleTime: 60 * 1000,
+  });
+};
+
+/**
+ * نظرهای خودِ آرایشگر برای دراور داشبورد.
+ *
+ * @param enabled دراورِ بسته نباید کوئری بفرستد؛ پیش‌فرض `true` است.
+ *
+ * کلید کوئری از کلید مسیر عمومی جداست، چون منبع داده فرق دارد (این یکی
+ * شناسه را از نشست می‌گیرد و به وضعیت عمومی پروفایل کاری ندارد).
+ */
+export const useOwnBarberReviews = (
+  params?: { page?: number; limit?: number },
+  enabled = true,
+) => {
+  return useQuery({
+    queryKey: ['barber-reviews-own', params],
+    queryFn: () => getOwnBarberReviews(params),
+    enabled,
     staleTime: 60 * 1000,
   });
 };
