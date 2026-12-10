@@ -137,9 +137,12 @@ describe('barber public-visibility schema', () => {
     );
     expect(
       profileRepo.query.mock.calls.some(([sql]) =>
-        /^UPDATE `barber_profile` SET `updated_at` = `created_at`/i.test(sql),
+        /^UPDATE `barber_profile` SET `updated_at` = `createdAt`/i.test(sql),
       ),
     ).toBe(true);
+    expect(profileRepo.query).toHaveBeenCalledWith(
+      'ALTER TABLE `barber_profile` MODIFY COLUMN `updated_at` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)',
+    );
   });
 
   it('does not touch updated_at when the column already exists', async () => {

@@ -265,7 +265,10 @@ export class BarberService implements OnModuleInit {
             `ALTER TABLE \`${tableName}\` ADD COLUMN \`updated_at\` DATETIME(6) NULL`,
           );
           await this.profileRepository.query(
-            `UPDATE \`${tableName}\` SET \`updated_at\` = \`created_at\` WHERE \`updated_at\` IS NULL`,
+            `UPDATE \`${tableName}\` SET \`updated_at\` = \`createdAt\` WHERE \`updated_at\` IS NULL`,
+          );
+          await this.profileRepository.query(
+            `ALTER TABLE \`${tableName}\` MODIFY COLUMN \`updated_at\` DATETIME(6) NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)`,
           );
         }
       } catch (error) {

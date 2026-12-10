@@ -726,7 +726,7 @@ export class PublicPageService implements OnModuleInit {
    * sitemap نشود.
    *
    * `updatedAt` = تاریخ آخرین تغییر محتوای پروفایل (`barber_profile.updated_at`،
-   * با fallback به `created_at`). پیش‌تر این مقدار از
+   * با fallback به `createdAt`). پیش‌تر این مقدار از
    * `MAX(purchase.createdAt)`/`MAX(booking.updatedAt)` می‌آمد که فعالیت رزرو
    * بود، نه تغییر محتوا.
    */

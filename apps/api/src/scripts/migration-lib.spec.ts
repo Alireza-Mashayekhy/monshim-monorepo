@@ -11,6 +11,7 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { DataSource } from 'typeorm';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../scripts/migration-lib');
@@ -407,5 +408,82 @@ describe('پوشش کامل فایل‌های sql/', () => {
 
     // هیچ فایلی دوبار در ترتیب نباشد
     expect(ordered.length).toBe(new Set(ordered).size);
+
+    // ترتیب وابستگی ستون‌های UPDATE روی جدول bookings:
+    //   booking-manual-columns (deposit_paid_at) → public-page (online_paid_at) → deposit-link-and-slot-holds (holds_slot)
+    const idxManual = ordered.indexOf('booking-manual-columns.sql');
+    const idxPublicPage = ordered.indexOf('public-page.sql');
+    const idxDepositHolds = ordered.indexOf('deposit-link-and-slot-holds.sql');
+    expect(idxManual).toBeLessThan(idxPublicPage);
+    expect(idxPublicPage).toBeLessThan(idxDepositHolds);
+  });
+
+  it('ستون‌های ارجاع‌شده در UPDATE فایل‌های sql با متادیتای واقعی TypeORM هم‌خوانی دارند', async () => {
+    const ds = new DataSource({
+      type: 'mysql',
+      database: 'test',
+      entities: [join(__dirname, '..', '**', '*.entity.ts')],
+    });
+    await (ds as any).buildMetadatas();
+
+    const colsOf = (tableName: string) =>
+      new Set(
+        ds.entityMetadatas
+          .find(m => m.tableName === tableName)
+          ?.columns.map(c => c.databaseName) ?? [],
+      );
+
+    // ۱) barber-profile-updated-at.sql: ستون تاریخ ساخت در BarberProfile نامش `createdAt` است، نه `created_at`
+    const barberCols = colsOf('barber_profile');
+    expect(barberCols.has('createdAt')).toBe(true);
+    expect(barberCols.has('created_at')).toBe(false);
+    expect(barberCols.has('updated_at')).toBe(true);
+
+    const barberUpdatedSql = splitStatements(
+      read('barber-profile-updated-at.sql'),
+    );
+    const barberBackfill = barberUpdatedSql.find(
+      (s: any) => s.kind === 'update',
+    );
+    expect(barberBackfill).toBeDefined();
+    expect(barberBackfill.text).toContain('`createdAt`');
+    expect(barberBackfill.text).not.toMatch(/\bcreated_at\b/i);
+
+    // ادامهٔ اجرای نیمه‌کاره: اگر ADD COLUMN updated_at قبلاً اعمال شده باشد،
+    // هم UPDATE و هم MODIFY COLUMN باید در اجرای بعدی اجرا شوند.
+    const executedAfterDup: string[] = [];
+    const replayResult = await runFile(
+      read('barber-profile-updated-at.sql'),
+      async (s: string) => {
+        if (/ADD\s+COLUMN\s+updated_at/i.test(s)) {
+          throw mysqlError(1060, 'ER_DUP_FIELDNAME');
+        }
+        executedAfterDup.push(s);
+      },
+    );
+    expect(replayResult.errors).toEqual([]);
+    expect(replayResult.alreadyDone).toBe(1);
+    expect(replayResult.applied).toBe(2);
+    expect(executedAfterDup[0]).toMatch(/^UPDATE\s+barber_profile/i);
+    expect(executedAfterDup[1]).toMatch(
+      /^ALTER\s+TABLE\s+barber_profile\s+MODIFY\s+COLUMN\s+updated_at/i,
+    );
+
+    // ۲) public-page.sql: در جدول payments نام ستون‌ها `purposeId` و `paidAt` است، نه `purpose_id`/`paid_at`
+    const paymentCols = colsOf('payments');
+    expect(paymentCols.has('purposeId')).toBe(true);
+    expect(paymentCols.has('paidAt')).toBe(true);
+    expect(paymentCols.has('purpose_id')).toBe(false);
+    expect(paymentCols.has('paid_at')).toBe(false);
+
+    const publicPageSql = splitStatements(read('public-page.sql'));
+    const bookingPaidBackfill = publicPageSql.find(
+      (s: any) => s.kind === 'update',
+    );
+    expect(bookingPaidBackfill).toBeDefined();
+    expect(bookingPaidBackfill.text).toContain('p.`purposeId`');
+    expect(bookingPaidBackfill.text).toContain('p.`paidAt`');
+    expect(bookingPaidBackfill.text).not.toMatch(/\bp\.purpose_id\b/i);
+    expect(bookingPaidBackfill.text).not.toMatch(/\bp\.paid_at\b/i);
   });
 });

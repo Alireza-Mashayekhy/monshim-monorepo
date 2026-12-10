@@ -38,13 +38,16 @@ const STEPS = [
   { file: 'barber-profile-updated-at.sql', requires: ['barber_profile'] },
   // بدون گارد و حیاتی — پروفایل با ER_BAD_FIELD_ERROR می‌شکند.
   { file: 'slot-interval-minutes.sql', requires: ['barber_profile'] },
-  // شامل slug (بی‌گارد) و online_paid_at و جدول خریدهای صفحهٔ عمومی.
-  { file: 'public-page.sql', requires: ['barber_profile', 'bookings'] },
 
-  // ── گام ۲: رزرو (bookings)
+  // ── گام ۲: رزرو و صفحهٔ عمومی (bookings + barber_profile)
+  // ترتیب اجباری به‌خاطر ارجاع ستون‌ها در UPDATE:
+  //   ۱) booking-manual-columns ← ستون deposit_paid_at را می‌سازد
+  //   ۲) public-page            ← ستون online_paid_at و slug را می‌سازد و در UPDATE به deposit_paid_at ارجاع می‌دهد
+  //   ۳) deposit-link-and-slot-holds ← در UPDATE به online_paid_at ارجاع می‌دهد
   { file: 'booking-cancellation-refunds.sql', requires: ['bookings'] },
-  { file: 'deposit-link-and-slot-holds.sql', requires: ['bookings'] },
   { file: 'booking-manual-columns.sql', requires: ['bookings'] },
+  { file: 'public-page.sql', requires: ['barber_profile', 'bookings'] },
+  { file: 'deposit-link-and-slot-holds.sql', requires: ['bookings'] },
 
   // ── گام ۳: اشتراک و پرداخت
   { file: 'user-national-code.sql', requires: ['user'] },

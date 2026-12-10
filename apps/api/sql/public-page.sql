@@ -12,14 +12,16 @@
 ALTER TABLE bookings ADD COLUMN online_paid_at DATETIME NULL;
 
 -- پر کردن داده‌های قدیمی (best-effort): نوبت‌هایی که با پرداخت آنلاینِ موفق
--- ساخته شده‌اند. در پرداخت‌های چندخدمتی فقط نوبتِ اول در purpose_id ثبت شده
+-- ساخته شده‌اند. در پرداخت‌های چندخدمتی فقط نوبتِ اول در `purposeId` ثبت شده
 -- است، بنابراین ممکن است تعدادی نوبتِ قدیمی بدون مقدار بمانند.
+-- ⚠️ در entity جدول `payments` فیلدهای `purposeId` و `paidAt` بدون `name:` تعریف
+-- شده‌اند (camelCase در دیتابیس).
 UPDATE bookings b
 JOIN payments p
   ON p.purpose = 'BOOKING'
  AND p.status = 'PAID'
- AND p.purpose_id = b.id
-SET b.online_paid_at = IFNULL(p.paid_at, b.created_at)
+ AND p.`purposeId` = b.id
+SET b.online_paid_at = IFNULL(p.`paidAt`, b.created_at)
 WHERE b.online_paid_at IS NULL
   AND b.deposit_paid_at IS NULL;
 
