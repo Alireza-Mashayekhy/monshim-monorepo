@@ -20,8 +20,9 @@ ALTER TABLE barber_profile
   ADD COLUMN updated_at DATETIME(6) NULL;
 
 -- backfill: بهترین تخمینِ موجود برای «آخرین تغییر» در ردیف‌های قدیمی.
+-- ⚠️ در BarberProfile ستون تاریخ ساخت بدون `name:` تعریف شده (`createdAt`، نه `created_at`).
 UPDATE barber_profile
-SET updated_at = created_at
+SET updated_at = `createdAt`
 WHERE updated_at IS NULL;
 
 -- از این پس مقدار ستون با هر UPDATE روی ردیف (و هر save از TypeORM) تازه می‌شود.
