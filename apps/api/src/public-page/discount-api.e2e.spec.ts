@@ -94,6 +94,14 @@ try {
 
 const maybeDescribe = betterSqlite3 ? describe : describe.skip;
 
+/** خطوط توضیح (`--`) را حذف می‌کند تا فقط SQL اجرایی بررسی شود. */
+function stripSqlComments(sql: string): string {
+  return sql
+    .split('\n')
+    .filter(line => !line.trimStart().startsWith('--'))
+    .join('\n');
+}
+
 /**
  * ستون‌های جدول کد تخفیف **پیش از** اضافه شدن `applicable_to`،
  * `applicable_plan_ids`، سقف استفاده‌ها و بازهٔ اعتبار.
@@ -476,6 +484,93 @@ maybeDescribe('Discount APIs — real SQL', () => {
       const sql = sqlFile('public-page-discounts.sql');
       expect(sql).not.toMatch(/DROP\s+TABLE/i);
       expect(sql).not.toMatch(/DROP\s+COLUMN/i);
+    });
+  });
+
+  describe('هم‌ترازی sql/public-page-subscription.sql با entity', () => {
+    const sqlFile = (name: string) =>
+      readFileSync(join(process.cwd(), 'sql', name), 'utf8');
+
+    /*
+     * باگ واقعی که این بلوک قفل می‌کند:
+     *
+     * فایل `sql/public-page-subscription.sql` چهار پلن «پروفایل اختصاصی» را
+     * با نام ستون‌های `duration_days`، `is_active` و `sort_order` درج
+     * می‌کرد، ولی این سه ستون در دیتابیس واقعی camelCase هستند
+     * (`durationDays`، `isActive`، `sortOrder`) چون entity
+     * `SubscriptionPlan` برایشان `name:` ندارد و پروژه NamingStrategy
+     * ندارد. نتیجه:
+     *
+     *   ERROR 1054 (42S22): Unknown column 'duration_days' in 'field list'
+     *
+     * یعنی **هیچ‌کدام** از چهار پلن ساخته نمی‌شد و خرید «پروفایل
+     * اختصاصی» در production کار نمی‌کرد — در حالی که گارد بوت و باقی
+     * تست‌ها سبز بودند (گارد فقط ستون اضافه می‌کند، INSERT را اجرا
+     * نمی‌کند).
+     */
+    it('هر ستون فهرست INSERT در دیتابیس واقعی وجود دارد', () => {
+      const sql = stripSqlComments(sqlFile('public-page-subscription.sql'));
+
+      const insertMatch = sql.match(
+        /INSERT\s+INTO\s+subscription_plans\s*\(([^)]*)\)\s*VALUES/i,
+      );
+      expect(insertMatch).not.toBeNull();
+
+      const insertColumns = insertMatch![1]
+        .split(',')
+        .map(column => column.trim().replace(/`/g, ''))
+        .filter(Boolean);
+      expect(insertColumns.length).toBeGreaterThan(0);
+
+      const actualColumns = fullDb
+        .getMetadata(SubscriptionPlan)
+        .columns.map(column => column.databaseName);
+
+      const unknown = insertColumns.filter(
+        column => !actualColumns.includes(column),
+      );
+      expect(unknown).toEqual([]);
+    });
+
+    it('نام ستون‌های camelCase را همان camelCase نوشته است، نه snake_case', () => {
+      /*
+       * فقط خطوط اجرایی بررسی می‌شوند: توضیحات فایل عمداً نام اشتباه قدیمی
+       * (`duration_days` و…) را به‌عنوان «چه چیزی غلط بود» ذکر می‌کنند و
+       * نباید تست را قرمز کنند.
+       */
+      const sql = stripSqlComments(sqlFile('public-page-subscription.sql'));
+
+      // این سه ستون در دیتابیس واقعاً camelCase‌اند.
+      for (const camel of ['durationDays', 'isActive', 'sortOrder']) {
+        expect(sql).toContain(camel);
+      }
+      // و شکل snake_case آن‌ها در هیچ خط اجرایی نباید باشد.
+      for (const snake of ['duration_days', 'is_active', 'sort_order']) {
+        expect(sql).not.toContain(snake);
+      }
+    });
+
+    it('ON DUPLICATE KEY UPDATE هم فقط ستون‌های موجود را به‌روز می‌کند', () => {
+      const sql = stripSqlComments(sqlFile('public-page-subscription.sql'));
+
+      const updateMatch = sql.match(
+        /ON\s+DUPLICATE\s+KEY\s+UPDATE([\s\S]*?);/i,
+      );
+      expect(updateMatch).not.toBeNull();
+
+      const assigned = Array.from(
+        updateMatch![1].matchAll(/(?:^|,)\s*`?([A-Za-z_][A-Za-z0-9_]*)`?\s*=/g),
+      ).map(match => match[1]);
+
+      expect(assigned.length).toBeGreaterThan(0);
+
+      const actualColumns = fullDb
+        .getMetadata(SubscriptionPlan)
+        .columns.map(column => column.databaseName);
+      const unknown = assigned.filter(
+        column => !actualColumns.includes(column),
+      );
+      expect(unknown).toEqual([]);
     });
   });
 

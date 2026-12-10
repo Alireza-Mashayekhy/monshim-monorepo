@@ -32,9 +32,18 @@ ALTER TABLE user_subscriptions
 -- ۳) پلن‌های اشتراک «پروفایل اختصاصی»
 --    `ON DUPLICATE KEY UPDATE` باعث می‌شود اجرای دوبارهٔ این فایل بی‌خطر
 --    باشد و فقط مقادیر پلن‌ها را به‌روز کند.
+--    ⚠️ نام ستون‌ها `durationDays`، `isActive` و `sortOrder` است (camelCase)،
+--    نه snake_case. در این پروژه NamingStrategy وجود ندارد و entity
+--    `SubscriptionPlan` برای این سه ستون `name:` نداده است، پس MySQL
+--    ستون را دقیقاً با همین نام می‌سازد. نسخهٔ قبلی این فایل
+--    `duration_days`/`is_active`/`sort_order` می‌نوشت و INSERT با
+--    `ERROR 1054 (42S22): Unknown column 'duration_days' in 'field list'`
+--    شکست می‌خورد — یعنی هیچ‌کدام از چهار پلن ساخته نمی‌شد و خرید
+--    «پروفایل اختصاصی» کار نمی‌کرد. این ناسازگاری با تست
+--    `discount-api.e2e.spec.ts` قفل شده است.
 INSERT INTO subscription_plans
-  (id, plan_key, name, sms_count, price, duration_days, description,
-   is_active, sort_order, plan_type, created_at, updated_at)
+  (id, plan_key, name, sms_count, price, `durationDays`, description,
+   `isActive`, `sortOrder`, plan_type, created_at, updated_at)
 VALUES
   (UUID(), 'public_page_trial',
    'پروفایل اختصاصی رایگان', 0, 0.00, 30,
@@ -56,8 +65,8 @@ ON DUPLICATE KEY UPDATE
   name = VALUES(name),
   sms_count = VALUES(sms_count),
   price = VALUES(price),
-  duration_days = VALUES(duration_days),
+  `durationDays` = VALUES(`durationDays`),
   description = VALUES(description),
-  is_active = VALUES(is_active),
-  sort_order = VALUES(sort_order),
+  `isActive` = VALUES(`isActive`),
+  `sortOrder` = VALUES(`sortOrder`),
   plan_type = VALUES(plan_type);
