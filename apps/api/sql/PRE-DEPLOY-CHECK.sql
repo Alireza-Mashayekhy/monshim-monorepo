@@ -1,15 +1,24 @@
 -- ============================================================================
 -- بررسی پیش از deploy — فقط SELECT است، هیچ چیزی را تغییر نمی‌دهد
 -- ============================================================================
--- هدف: قبل از اینکه سرویس جدید بالا بیاید، مطمئن شویم همهٔ ستون‌های
--- الزامی وجود دارند. اگر یکی نباشد، سرویس در بوت DDL می‌زند و اگر
--- دیتابیس اجازهٔ ALTER ندهد، **سرویس اصلاً بالا نمی‌آید**.
+-- هدف: قبل از اینکه سرویس جدید بالا بیاید، ببینیم چه چیزی کم است.
+--
+-- چطور تفسیر کنید:
+--   * سرویس در بوت **خودش** می‌سازدش — `GlobalSchemaGuard` (همهٔ entity ها)
+--     به‌علاوهٔ گاردهای ماژولی (`BarberService.onModuleInit`،
+--     `ClubSchemaService`، `BookingSchemaService`، ...). پس اجرای این فایل
+--     **قبل از اولین بوت** طبیعی است که MISSING بدهد.
+--   * اگر دیتابیس دسترسی `ALTER`/`CREATE` ندهد، گارد فقط لاگ می‌زند و
+--     درخواست‌های همان بخش **۵۰۳** می‌گیرند. (استثنا: `barber_profile.
+--     is_publicly_visible` را `BarberService.onModuleInit` پرتاب می‌کند →
+--     سرویس بالا نمی‌آید → 502.)
+--   * پس «MISSING» به‌تنهایی یعنی «هنوز ساخته نشده»، نه «خراب»؛ فقط وقتی
+--     بعد از یک بار بالا آمدنِ سرویس همچنان MISSING ماند مشکل واقعی است.
 --
 -- اجرا:
 --   mysql -u root -p monshim < apps/api/sql/PRE-DEPLOY-CHECK.sql
 --
 -- خروجی: هر ردیف یک ستون مورد نیاز است و ستون `status` می‌گوید OK یا MISSING.
--- اگر هیچ ردیف MISSING نبود، deploy امن است.
 -- ============================================================================
 
 SELECT 'public_page_discounts.starts_at (اجرای migration پیش از deploy)' AS requirement,
@@ -361,11 +370,13 @@ SELECT 'user (table — جدول کاربران؛ SQLهای قبلی اشتبا�
 FROM INFORMATION_SCHEMA.TABLES
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user'
 
--- ⚠️ `barber_profile.slug` تنها ستونی است که **هیچ گارد بوت ندارد** و از هیچ
--- فایل دیگری هم ساخته نمی‌شود: فقط بخش ۳ فایل `sql/public-page.sql`. بدون آن،
--- صفحهٔ عمومی آرایشگر (`/provider/[slug]`) و `sitemap.xml` با
--- `ER_BAD_FIELD_ERROR` می‌شکنند. (بقیهٔ ستون‌های `barber_profile` در گارد
--- `BarberService.onModuleInit` هستند.)
+-- `barber_profile.slug` را `GlobalSchemaGuard` در بوت می‌سازد (قبلاً هیچ
+-- گاردی نداشت و **همین** باعث `ER_BAD_FIELD_ERROR` روی `getBarberProfile()`
+-- و در نتیجه ۵۰۳ روی همهٔ `/club/*` می‌شد). ستون `slot_interval_minutes`
+-- هم همین‌طور — هر دو را `sql/public-page.sql` و
+-- `sql/slot-interval-minutes.sql` هم می‌سازند، ولی لازم نیست دستی اجرا شوند.
+-- نکته: گارد فقط **ستون** می‌سازد؛ `UNIQUE KEY` روی `slug`
+-- (`uq_barber_profile_slug`) را نه.
 UNION ALL
 SELECT 'barber_profile.slug (آدرس صفحهٔ عمومی — تنها ستونِ بی‌گاردِ پروفایل)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')

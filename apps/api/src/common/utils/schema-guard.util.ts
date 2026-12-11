@@ -65,6 +65,17 @@ async function renameExistingColumn(
     );
   }
 
+  // هر دو ستون موجودند (مثلاً یک گاردِ دیگر ستون مقصد را پیش‌تر ساخته).
+  // `RENAME COLUMN` در این حالت با «Duplicate column name» شکست می‌خورد؛
+  // به‌جای خطای تکراری در هر بوت، یک warning روشن می‌دهیم که اپراتور بداند
+  // دادهٔ ستون قدیمی هنوز به ستون جدید منتقل نشده است.
+  if (current.columns.some(column => column.name === to)) {
+    throw new Error(
+      `ستون‌های «${from}» و «${to}» هر دو در جدول «${table.name}» موجودند؛ ` +
+        `تغییر نام ممکن نشد و دادهٔ «${from}» به «${to}» منتقل نشده است.`,
+    );
+  }
+
   try {
     await queryRunner.renameColumn(table.name, from, targetColumn);
     return true;
@@ -96,18 +107,45 @@ export async function ensureTableSchema(
   queryRunner: QueryRunner,
   table: Table,
   renames: Record<string, string> = {},
+  only: 'tables' | 'columns' | undefined = undefined,
 ): Promise<TableSchemaReport> {
   const warnings: string[] = [];
   const renamedColumns: string[] = [];
   const existing = await queryRunner.getTable(table.name);
 
   if (!existing) {
+    // فاز «ستون‌ها»: جدول را نمی‌سازیم (در فازِ جدول‌ها ساخته شده)؛ فقط
+    // گزارش می‌دهیم تا اگر واقعاً جا مانده باشد، اپراتور بفهمد.
+    if (only === 'columns') {
+      warnings.push(
+        `جدول «${table.name}» وجود ندارد و در فاز ساخت جدول هم ساخته نشد`,
+      );
+      return {
+        table: table.name,
+        created: false,
+        addedColumns: [],
+        renamedColumns,
+        warnings,
+      };
+    }
+
     // `ifNotExists = true` تا بالا آمدن هم‌زمان چند نمونه (instance) از سرویس
     // خطای «table already exists» تولید نکند.
     await queryRunner.createTable(table, true);
     return {
       table: table.name,
       created: true,
+      addedColumns: [],
+      renamedColumns,
+      warnings,
+    };
+  }
+
+  // فاز «جداول»: جدول از قبل هست → کاری با ستون‌ها نداریم.
+  if (only === 'tables') {
+    return {
+      table: table.name,
+      created: false,
       addedColumns: [],
       renamedColumns,
       warnings,
@@ -161,10 +199,23 @@ export async function ensureTableSchema(
   };
 }
 
-/** گزینه‌های بازسازی یک entity؛ فعلاً فقط تغییر نام ستون‌های قدیمی. */
+/** گزینه‌های بازسازی یک entity. */
 export interface EntitySchemaOptions {
   /** نقشهٔ «نام ستونِ فعلی در دیتابیس ← نام درست در entity» */
   renames?: Record<string, string>;
+  /**
+   * کدام فاز اجرا شود؟ (پیش‌فرض: هر دو)
+   *
+   * چرا لازم است؟ گارد سراسری دو فازی کار می‌کند:
+   *   ۱) `tables`   — اول **اسکلِت** همهٔ جدول‌های ناموجود، با ترتیب FOREIGN KEY
+   *   ۲) `columns`  — بعد افزودن ستون‌های جامانده به جدول‌های موجود
+   *
+   * اگر ستون‌گذاری با ساخت جدول‌ها قاطی شود، `ALTER TABLE` روی جدولی که
+   * فرزندانش به جدولِ هنوزساخته‌نشده FK دارند ممکن است شکست بخورد (درایور
+   * SQLite هنگام بازسازی جدول، سلسلهٔ FK را دنبال می‌کند و
+   * «no such table» می‌دهد). فازبندی این حالت را غیرممکن می‌کند.
+   */
+  only?: 'tables' | 'columns';
 }
 
 /**
@@ -182,7 +233,67 @@ export async function ensureEntitySchema(
 
   try {
     await queryRunner.connect();
-    return await ensureTableSchema(queryRunner, table, options.renames ?? {});
+    return await ensureTableSchema(
+      queryRunner,
+      table,
+      options.renames ?? {},
+      options.only,
+    );
+  } finally {
+    await queryRunner.release();
+  }
+}
+
+/** شکاف اسکیمای یک جدول در برابر تعریف entity — فقط گزارش، بدون هیچ DDL. */
+export interface SchemaGap {
+  table: string;
+  /** ستون‌هایی که entity می‌خواهد ولی در دیتابیس نیستند (جدولِ ناقص = همه) */
+  missingColumns: string[];
+}
+
+/**
+ * بازرسی **فقط‌خواندنی**: چه جدول/ستونی واقعاً جا افتاده است؟
+ *
+ * با `ensureEntitySchema` فرق دارد: هیچ DDL اجرا نمی‌کند و هیچ‌گاه throw
+ * نمی‌کند (اگر جدول/متادیتا پیدا نشد، همان را به‌صورت گزارش برمی‌گرداند).
+ * برای وقتی است که `ENABLE_SCHEMA_MUTATIONS=false` است و فقط می‌خواهیم
+ * به اپراتور بگوییم «کدام فایل sql/ را باید دستی اجرا کنی».
+ */
+export async function inspectEntitySchema(
+  dataSource: DataSource,
+  entity: EntityTarget<ObjectLiteral>,
+): Promise<SchemaGap | null> {
+  let table: Table;
+  try {
+    table = Table.create(dataSource.getMetadata(entity), dataSource.driver);
+  } catch {
+    // entity در DataSource ثبت نشده → گزارشش نمی‌کنیم (کد اصلاً به آن دسترسی ندارد).
+    return null;
+  }
+
+  const queryRunner = dataSource.createQueryRunner();
+  try {
+    await queryRunner.connect();
+    const existing = await queryRunner.getTable(table.name);
+    if (!existing) {
+      return {
+        table: table.name,
+        missingColumns: table.columns.map(column => column.name),
+      };
+    }
+
+    const present = new Set(existing.columns.map(column => column.name));
+    const missingColumns = table.columns
+      .filter(column => !present.has(column.name))
+      .map(column => column.name);
+
+    return missingColumns.length > 0
+      ? { table: table.name, missingColumns }
+      : null;
+  } catch {
+    // بازرسی هم ناموفق شد (مثلاً دسترسی به information_schema نیست)؛
+    // خطا را گزارش نمی‌کنیم چون این تابع هرگز نباید مانع بوت شود.
+    return null;
   } finally {
     await queryRunner.release();
   }

@@ -21,17 +21,25 @@
 
 ### گاردهای موجود (همه idempotent، فقط ستون اضافه می‌کنند)
 
-| گارد                         | چه چیزی را تضمین می‌کند                                                                                                                                                                                                                   | مدرک                                         |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `BarberService.onModuleInit` | ستون‌های `barber_profile`: `is_publicly_visible` 🔴، `pending_changes`، `pending_status`، `pending_rejection_reason`، `updated_at`، و شش ستون تماس/موقعیت (`contact_phone`, `instagram`, `whatsapp`, `telegram`, `latitude`, `longitude`) | `barber.service.ts:194-306`                  |
-| `BookingSchemaService`       | جدول `bookings` + `slot_holds`                                                                                                                                                                                                            | `booking-schema.service.ts:GUARDED_ENTITIES` |
-| `ClubSchemaService`          | `customer_groups`, `club_customers`, `club_sms_campaigns`, `club_automatic_sms_settings`, `club_automatic_sms_logs` (+ rename ستون‌های camelCase قدیمی)                                                                                   | `club-schema.service.ts:46`                  |
-| `PublicPageSchemaService`    | `public_page_discounts`, `discount_usages`                                                                                                                                                                                                | `public-page-schema.service.ts`              |
-| `SubscriptionSchemaService`  | `sms_usages`, `subscription_plans`                                                                                                                                                                                                        | `subscription-schema.service.ts:49`          |
-| `BlogSchemaService`          | `blog_articles` (فقط **ساخت**؛ ستون اضافه نمی‌کند)                                                                                                                                                                                        | `blog-schema.service.ts`                     |
+| گارد                         | چه چیزی را تضمین می‌کند                                                                                                                                                                                                                        | مدرک                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| **`GlobalSchemaGuard`**      | **همهٔ entity های برنامه** (۲۹ جدول): جدولِ ناموجود را می‌سازد و ستونِ جامانده را اضافه می‌کند، با ترتیب FOREIGN KEY و در **دو فاز** (اول اسکلِت جدول‌ها، بعد ستون‌ها). این آخرین گاردی است که در بوت اجرا می‌شود و شبکهٔ ایمنیِ همهٔ بقیه است | `common/schema/global-schema-guard.service.ts` |
+| `BarberService.onModuleInit` | ستون‌های `barber_profile`: `is_publicly_visible` 🔴، `pending_changes`، `pending_status`، `pending_rejection_reason`، `updated_at`، و شش ستون تماس/موقعیت (`contact_phone`, `instagram`, `whatsapp`, `telegram`, `latitude`, `longitude`)      | `barber.service.ts:194-306`                    |
+| `BookingSchemaService`       | جدول `bookings` + `slot_holds`                                                                                                                                                                                                                 | `booking-schema.service.ts:GUARDED_ENTITIES`   |
+| `ClubSchemaService`          | `customer_groups`, `club_customers`, `club_sms_campaigns`, `club_automatic_sms_settings`, `club_automatic_sms_logs` (+ rename ستون‌های camelCase قدیمی)                                                                                        | `club-schema.service.ts:46`                    |
+| `PublicPageSchemaService`    | `public_page_discounts`, `discount_usages`                                                                                                                                                                                                     | `public-page-schema.service.ts`                |
+| `SubscriptionSchemaService`  | `sms_usages`, `subscription_plans`                                                                                                                                                                                                             | `subscription-schema.service.ts:49`            |
+| `BlogSchemaService`          | `blog_articles` (فقط **ساخت**؛ ستون اضافه نمی‌کند)                                                                                                                                                                                             | `blog-schema.service.ts`                       |
 
-> ⚠️ گارد فقط **ستون** اضافه می‌کند و **هرگز rename نمی‌کند** مگر صریحاً در
-> `renames` باشد. پس ستونی که با نام اشتباه ساخته شده، با گارد درست نمی‌شود.
+> ⚠️ گاردها فقط **جدول و ستون** اضافه می‌کنند و **هرگز rename نمی‌کند** مگر
+> صریحاً در `renames` باشد. پس ستونی که با نام اشتباه ساخته شده، با گارد درست
+> نمی‌شود.
+>
+> ⚠️ `GlobalSchemaGuard` این‌ها را **پوشش نمی‌دهد** و همچنان دستی لازم است:
+> **دادهٔ seed** (استان/شهر، پلن‌ها، تنظیمات پیش‌فرض)، **کلید یکتا/ایندکسی که
+> روی entity تعریف نشده** (مثل `uq_user_national_code` و `uq_barber_profile_slug`
+> — گارد ستونشان را می‌سازد ولی `UNIQUE KEY` را نه)، و فایل‌هایی که عمداً
+> دستی‌اند (`public-page-discount-plan-scope.sql`).
 
 ---
 
@@ -81,13 +89,13 @@ user_subscriptions, cities, provinces
 
 ### گام ۲ — آرایشگر (`barber_profile`)
 
-| فایل                            | نیاز          | اگر نباشد چه می‌شود                                                   |
-| ------------------------------- | ------------- | --------------------------------------------------------------------- |
-| `barber-visibility.sql`         | 🔴 **مرگبار** | سرویس بالا نمی‌آید (502)                                              |
-| `barber-contact-location.sql`   | 🟢 خودکار     | با گارد ساخته می‌شود                                                  |
-| `barber-profile-updated-at.sql` | 🟢 خودکار     | با گارد ساخته می‌شود (بخش `updated_at`)                               |
-| `slot-interval-minutes.sql`     | 🟠 **الزامی** | **هیچ گاردی ندارد**؛ `SELECT` پروفایل با `ER_BAD_FIELD_ERROR` می‌شکند |
-| `public-page.sql` ← بخش `slug`  | 🟠 **الزامی** | صفحهٔ عمومی آرایشگر/سئو با ستون جامانده می‌شکند                       |
+| فایل                            | نیاز                                      | اگر نباشد چه می‌شود                                                                                                            |
+| ------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `barber-visibility.sql`         | 🔴 **مرگبار**                             | سرویس بالا نمی‌آید (502)                                                                                                       |
+| `barber-contact-location.sql`   | 🟢 خودکار                                 | با گارد ساخته می‌شود                                                                                                           |
+| `barber-profile-updated-at.sql` | 🟢 خودکار                                 | با گارد ساخته می‌شود (بخش `updated_at`)                                                                                        |
+| `slot-interval-minutes.sql`     | 🟢 خودکار                                 | با `GlobalSchemaGuard` ساخته می‌شود (`slot_interval_minutes`) — **قبلاً 🟠 بود** و همین ستون باعث ۵۰۳ روی همهٔ `/club/*` می‌شد |
+| `public-page.sql` ← بخش `slug`  | 🟢 خودکار (ستون) / 🟠 دستی (`UNIQUE KEY`) | ستون `slug` را گارد سراسری می‌سازد؛ کلید یکتای `uq_barber_profile_slug` را نه                                                  |
 
 > چرا `barber-visibility` اول؟ چون تنها فایلی است که **کل سایت** را زمین
 > می‌زند. اگر هیچ فایل دیگری را اجرا نکنید، این یکی را اجرا کنید.
@@ -106,22 +114,22 @@ user_subscriptions, cities, provinces
 
 ### گام ۴ — اشتراک و پرداخت
 
-| فایل                              | نیاز                | نکته                                                                                                                  |
-| --------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `user-national-code.sql`          | 🟠 الزامی           | `national_code` + unique key روی جدول `user`                                                                          |
-| `user-subscription-reserved.sql`  | 🟢 خودکار (guarded) | مقدار `reserved` را به ENUM اضافه می‌کند؛ اگر مقدار غیرمنتظره‌ای در ENUM باشد **عمداً fail می‌شود** تا داده خراب نشود |
-| `public-page-subscription.sql`    | 🟠 الزامی           | `plan_type` + `free_trial_sms_sent_at` + چهار پلن. ⚠️ **همین فایل تازه اصلاح شد** — بخش ۵ را بخوانید                  |
-| `public-page-expiry-reminder.sql` | 🟠 الزامی           | `expiry_reminder_sms_sent_at`                                                                                         |
-| `sms-usage-ledger.sql`            | 🟢 خودکار           | جدول `sms_usages`                                                                                                     |
+| فایل                              | نیاز                                      | نکته                                                                                                                  |
+| --------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `user-national-code.sql`          | 🟢 خودکار (ستون) / 🟠 دستی (`UNIQUE KEY`) | ستون `national_code` را گارد سراسری می‌سازد؛ کلید یکتای `uq_user_national_code` را نه                                 |
+| `user-subscription-reserved.sql`  | 🟢 خودکار (guarded)                       | مقدار `reserved` را به ENUM اضافه می‌کند؛ اگر مقدار غیرمنتظره‌ای در ENUM باشد **عمداً fail می‌شود** تا داده خراب نشود |
+| `public-page-subscription.sql`    | 🟠 الزامی                                 | `plan_type` + `free_trial_sms_sent_at` + چهار پلن. ⚠️ **همین فایل تازه اصلاح شد** — بخش ۵ را بخوانید                  |
+| `public-page-expiry-reminder.sql` | 🟠 الزامی                                 | `expiry_reminder_sms_sent_at`                                                                                         |
+| `sms-usage-ledger.sql`            | 🟢 خودکار                                 | جدول `sms_usages`                                                                                                     |
 
 ### گام ۵ — کد تخفیف و صفحهٔ اختصاصی
 
-| فایل                                           | نیاز                           | نکته                                                                                                            |
-| ---------------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `public-page.sql`                              | 🟠 الزامی                      | `slug`، `online_paid_at`، جدول `barber_public_page_purchases`                                                   |
-| `public-page-discounts.sql`                    | 🟠 الزامی                      | کامل است (شامل `applicable_plan_ids` و `starts_at`)                                                             |
-| `public-page-discount-starts-at-migration.sql` | 🟢 خودکار (guarded)            | فقط برای دیتابیس‌های قدیمی؛ اگر جدول تازه با فایل بالا ساخته شده، **لازم نیست**                                 |
-| `public-page-discount-plan-scope.sql`          | ⛔️ اجرا نکنید اگر تازه نصب است | ستون `applicable_plan_ids` داخل `public-page-discounts.sql` هم هست، پس اجرای این فایل `Duplicate column` می‌دهد |
+| فایل                                           | نیاز                                                         | نکته                                                                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `public-page.sql`                              | 🟢 خودکار (جدول/ستون‌ها) / 🟠 دستی (`UNIQUE KEY` روی `slug`) | `slug`، `online_paid_at`، جدول `barber_public_page_purchases` همه را `GlobalSchemaGuard` می‌سازد؛ فقط کلید یکتای `slug` را نه |
+| `public-page-discounts.sql`                    | 🟠 الزامی                                                    | کامل است (شامل `applicable_plan_ids` و `starts_at`)                                                                           |
+| `public-page-discount-starts-at-migration.sql` | 🟢 خودکار (guarded)                                          | فقط برای دیتابیس‌های قدیمی؛ اگر جدول تازه با فایل بالا ساخته شده، **لازم نیست**                                               |
+| `public-page-discount-plan-scope.sql`          | ⛔️ اجرا نکنید اگر تازه نصب است                               | ستون `applicable_plan_ids` داخل `public-page-discounts.sql` هم هست، پس اجرای این فایل `Duplicate column` می‌دهد               |
 
 ### گام ۶ — باشگاه مشتریان (ترتیب **اجباری** است)
 
@@ -376,11 +384,11 @@ node scripts/apply-migrations.js
 
 `PRE-DEPLOY-CHECK` سه نوع ردیف دارد و همهٔ `MISSING`‌ها مشکل نیستند:
 
-| نوع                       | مثال                             | `MISSING` یعنی                   |
-| ------------------------- | -------------------------------- | -------------------------------- |
-| ستون الزامیِ `sql/`       | `barber_profile.slug`            | 🔴 مشکل واقعی                    |
-| ستونی که گارد بوت می‌سازد | `barber_profile.pending_changes` | ✅ طبیعی — سرویس در بوت می‌سازدش |
-| ستون **قدیمی** camelCase  | `customer_groups.isDefault`      | ✅ سالم — نباید باشد             |
+| نوع                       | مثال                              | `MISSING` یعنی                                                        |
+| ------------------------- | --------------------------------- | --------------------------------------------------------------------- |
+| کلید یکتا / دادهٔ seed    | `user.national_code` (unique key) | 🟠 گارد فقط **ستون** می‌سازد، `UNIQUE KEY`/داده را نه — دستی لازم است |
+| ستونی که گارد بوت می‌سازد | `barber_profile.pending_changes`  | ✅ طبیعی — سرویس در بوت می‌سازدش                                      |
+| ستون **قدیمی** camelCase  | `customer_groups.isDefault`       | ✅ سالم — نباید باشد                                                  |
 
 اسکریپت این سه را تفکیک می‌کند و فقط مورد اول را «مشکل» می‌شمارد.
 
