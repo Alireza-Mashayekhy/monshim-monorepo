@@ -96,11 +96,9 @@ describe('SmsCampaignSchemaService — گارد اسکیمای کمپین پیا
     expect(mockedEnsure).not.toHaveBeenCalled();
   });
 
-  it('در ClubModule ثبت شده تا هنگام بوت اجرا شود', () => {
+  it('گارد تکراری در ClubModule ثبت نیست؛ schema سراسری مسئول ساخت جدول است', () => {
     const providers = Reflect.getMetadata('providers', ClubModule) ?? [];
-    expect(providers).toContain(SmsCampaignSchemaService);
-
-    // و خودش هم provider است، پس DataSource تزریق می‌شود
+    expect(providers).not.toContain(SmsCampaignSchemaService);
     expect(SmsCampaignSchemaService).toBeDefined();
   });
 

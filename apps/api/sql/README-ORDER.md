@@ -19,21 +19,20 @@
 | 🟠 **الزامی** | **هیچ گاردی ندارد**. اگر اجرا نشود، در زمان اجرا خطا می‌گیرید                                                                      |
 | 🔴 **مرگبار** | اگر اجرا نشود، سرویس **اصلاً بالا نمی‌آید** (Nest بوت را متوقف می‌کند → 502)                                                       |
 
-### گاردهای موجود (همه idempotent، فقط ستون اضافه می‌کنند)
+### گاردهای موجود (idempotent؛ بعضی نام‌های قدیمی را نیز با حفظ داده rename می‌کنند)
 
-| گارد                         | چه چیزی را تضمین می‌کند                                                                                                                                                                                                                        | مدرک                                           |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| **`GlobalSchemaGuard`**      | **همهٔ entity های برنامه** (۲۹ جدول): جدولِ ناموجود را می‌سازد و ستونِ جامانده را اضافه می‌کند، با ترتیب FOREIGN KEY و در **دو فاز** (اول اسکلِت جدول‌ها، بعد ستون‌ها). این آخرین گاردی است که در بوت اجرا می‌شود و شبکهٔ ایمنیِ همهٔ بقیه است | `common/schema/global-schema-guard.service.ts` |
-| `BarberService.onModuleInit` | ستون‌های `barber_profile`: `is_publicly_visible` 🔴، `pending_changes`، `pending_status`، `pending_rejection_reason`، `updated_at`، و شش ستون تماس/موقعیت (`contact_phone`, `instagram`, `whatsapp`, `telegram`, `latitude`, `longitude`)      | `barber.service.ts:194-306`                    |
-| `BookingSchemaService`       | جدول `bookings` + `slot_holds`                                                                                                                                                                                                                 | `booking-schema.service.ts:GUARDED_ENTITIES`   |
-| `ClubSchemaService`          | `customer_groups`, `club_customers`, `club_sms_campaigns`, `club_automatic_sms_settings`, `club_automatic_sms_logs` (+ rename ستون‌های camelCase قدیمی)                                                                                        | `club-schema.service.ts:46`                    |
-| `PublicPageSchemaService`    | `public_page_discounts`, `discount_usages`                                                                                                                                                                                                     | `public-page-schema.service.ts`                |
-| `SubscriptionSchemaService`  | `sms_usages`, `subscription_plans`                                                                                                                                                                                                             | `subscription-schema.service.ts:49`            |
-| `BlogSchemaService`          | `blog_articles` (فقط **ساخت**؛ ستون اضافه نمی‌کند)                                                                                                                                                                                             | `blog-schema.service.ts`                       |
+| گارد                         | چه چیزی را تضمین می‌کند                                                                                                                                                                                                                                                   | مدرک                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| **`GlobalSchemaGuard`**      | **همهٔ entity های برنامه**: جدولِ ناموجود را می‌سازد و ستونِ جامانده را اضافه می‌کند، با ترتیب FOREIGN KEY و در **دو فاز** (اول اسکلِت جدول‌ها، بعد ستون‌ها). مالک یگانهٔ DDL جدول‌های باشگاه است و نام‌های قدیمی `isDefault`/`messageIds` را هم با حفظ داده اصلاح می‌کند | `common/schema/global-schema-guard.service.ts` |
+| `BarberService.onModuleInit` | ستون‌های `barber_profile`: `is_publicly_visible` 🔴، `pending_changes`، `pending_status`، `pending_rejection_reason`، `updated_at`، و شش ستون تماس/موقعیت (`contact_phone`, `instagram`, `whatsapp`, `telegram`, `latitude`, `longitude`)                                 | `barber.service.ts:194-306`                    |
+| `BookingSchemaService`       | جدول `bookings` + `slot_holds`                                                                                                                                                                                                                                            | `booking-schema.service.ts:GUARDED_ENTITIES`   |
+| `PublicPageSchemaService`    | `public_page_discounts`, `discount_usages`                                                                                                                                                                                                                                | `public-page-schema.service.ts`                |
+| `SubscriptionSchemaService`  | `sms_usages`, `subscription_plans`                                                                                                                                                                                                                                        | `subscription-schema.service.ts:49`            |
+| `BlogSchemaService`          | `blog_articles` (فقط **ساخت**؛ ستون اضافه نمی‌کند)                                                                                                                                                                                                                        | `blog-schema.service.ts`                       |
 
-> ⚠️ گاردها فقط **جدول و ستون** اضافه می‌کنند و **هرگز rename نمی‌کند** مگر
-> صریحاً در `renames` باشد. پس ستونی که با نام اشتباه ساخته شده، با گارد درست
-> نمی‌شود.
+> ⚠️ نام‌های camelCase قدیمی فقط برای دو ستون باشگاه مشخصاً map شده‌اند.
+> برای هر نام قدیمی دیگر باید مهاجرت SQL صریح اضافه شود؛ گارد به‌تنهایی
+> ستون‌های ناشناخته را rename نمی‌کند.
 >
 > ⚠️ `GlobalSchemaGuard` این‌ها را **پوشش نمی‌دهد** و همچنان دستی لازم است:
 > **دادهٔ seed** (استان/شهر، پلن‌ها، تنظیمات پیش‌فرض)، **کلید یکتا/ایندکسی که
@@ -137,13 +136,15 @@ user_subscriptions, cities, provinces
 club-customers.sql          ← اول: club_customers و customer_groups
 club-sms-campaigns.sql      ← دوم: FK به barber_profile
 club-automatic-sms.sql      ← سوم: FK به club_customers
+club-schema-hardening.sql   ← چهارم: ترمیم/rename ستون‌های قدیمی با حفظ داده
 ```
 
 > چرا این ترتیب؟ `club-automatic-sms.sql` برای `club_customers` کلید خارجی
 > می‌سازد. اگر `club_customers` هنوز ساخته نشده باشد:
 > `ERROR 1824: Failed to open the referenced table 'club_customers'`.
-> همین ترتیب در بالای `club-customers.sql` هم نوشته شده و در
-> `ClubSchemaService` هم رعایت می‌شود.
+> ترتیب سه فایل اول در `apply-migrations.steps.js` enforce می‌شود؛ فایل
+> `club-schema-hardening.sql` پس از ساخت جدول‌ها ستون‌های قدیمی را ترمیم می‌کند.
+> در حالت معمول، `GlobalSchemaGuard` همین بررسی را هنگام بوت انجام می‌دهد.
 
 | فایل                            | نیاز                                                                                  |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
@@ -249,21 +250,22 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 این دسته‌بندی با **تجزیهٔ AST هر فایل** (sqlglot) استخراج شده، نه با grep.
 
-### ✅ بی‌خطر (یا فقط‌خواندنی) — ۸ فایل
+### ✅ بی‌خطر (یا فقط‌خواندنی) — ۱۰ فایل
 
-| فایل                                           | دلیل                                                                                         |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `PRE-DEPLOY-CHECK.sql`                         | فقط `SELECT` — هیچ DDL/DML در AST نیست                                                       |
-| `blog.sql`                                     | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
-| `club-customers.sql`                           | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
-| `club-sms-campaigns.sql`                       | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
-| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
-| `sms-usage-ledger.sql`                         | فقط `CREATE TABLE IF NOT EXISTS`                                                             |
-| `public-page-discount-starts-at-migration.sql` | `ALTER` داخل `PREPARE` که رشته‌اش با `EXISTS(...)` انتخاب می‌شود                             |
-| `club-automatic-sms.sql`                       | `CREATE TABLE IF NOT EXISTS` + دو `ADD CONSTRAINT FK` داخل گارد وجودی                        |
-| `user-subscription-reserved.sql`               | `MODIFY` داخل `PREPARE` با بررسی `INFORMATION_SCHEMA` (روی ENUM غیرمنتظره عمداً fail می‌شود) |
+| فایل                                           | دلیل                                                                                          |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `PRE-DEPLOY-CHECK.sql`                         | فقط `SELECT` — هیچ DDL/DML در AST نیست                                                        |
+| `blog.sql`                                     | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `club-customers.sql`                           | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `club-sms-campaigns.sql`                       | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `sms-usage-ledger.sql`                         | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `public-page-discount-starts-at-migration.sql` | `ALTER` داخل `PREPARE` که رشته‌اش با `EXISTS(...)` انتخاب می‌شود                              |
+| `club-automatic-sms.sql`                       | `CREATE TABLE IF NOT EXISTS` + دو `ADD CONSTRAINT FK` داخل گارد وجودی                         |
+| `club-schema-hardening.sql`                    | guarded `CHANGE`/`ADD`/`UPDATE`/`DROP` برای ستون‌های نام‌گذاری قدیمی؛ تکرار آن idempotent است |
+| `user-subscription-reserved.sql`               | `MODIFY` داخل `PREPARE` با بررسی `INFORMATION_SCHEMA` (روی ENUM غیرمنتظره عمداً fail می‌شود)  |
 
-> جمع: ۱ فقط‌خواندنی + ۵ فقط‌CREATE + ۲ گارددار = **۸ فایل**
+> جمع: ۱ فقط‌خواندنی + ۵ فقط‌CREATE + ۴ مهاجرت گارددار = **۱۰ فایل**
 >
 > دو نکته دربارهٔ دو ردیف آخر:
 >

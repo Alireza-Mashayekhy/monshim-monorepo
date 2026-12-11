@@ -22,6 +22,8 @@ export interface SchemaBootReport {
   createdTables: string[];
   /** ستون‌های اضافه‌شده، به‌تفکیک جدول */
   addedColumns: Record<string, string[]>;
+  /** نام ستون‌های قدیمی که با حفظ داده rename شدند، به‌تفکیک جدول */
+  renamedColumns: Record<string, string[]>;
   /** خطاهایی که گارد را متوقف نکردند */
   warnings: string[];
   /** جدول‌هایی که ساخت/تعمیرشان شکست خورد */

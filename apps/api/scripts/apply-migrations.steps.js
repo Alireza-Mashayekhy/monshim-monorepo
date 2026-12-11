@@ -70,7 +70,10 @@ const STEPS = [
   {
     file: 'public-page-discount-plan-scope.sql',
     requires: ['public_page_discounts'],
-    skipIfColumn: { table: 'public_page_discounts', column: 'applicable_plan_ids' },
+    skipIfColumn: {
+      table: 'public_page_discounts',
+      column: 'applicable_plan_ids',
+    },
   },
 
   // ── گام ۵: باشگاه مشتریان — ترتیب اجباری به‌خاطر FOREIGN KEY
@@ -102,6 +105,16 @@ const STEPS = [
    * FK داخل گارد وجودی است، پس اگر club_customers نبود هم فایل نمی‌شکند.
    */
   { file: 'club-automatic-sms.sql', requires: [] },
+  {
+    file: 'club-schema-hardening.sql',
+    requires: [
+      'customer_groups',
+      'club_customers',
+      'club_sms_campaigns',
+      'club_automatic_sms_settings',
+      'club_automatic_sms_logs',
+    ],
+  },
 
   // ── گام ۶: بقیه
   { file: 'blog.sql', requires: [] },
