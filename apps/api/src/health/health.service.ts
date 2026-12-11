@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import {
+  getSchemaBootReport,
+  isSchemaComplete,
+} from 'src/common/schema/schema-boot-report';
 import { RedisService } from 'src/redis/redis.service';
 import { DataSource } from 'typeorm';
 
@@ -16,6 +20,21 @@ export interface HealthReport {
   checks: {
     database: CheckState;
     redis: CheckState;
+  };
+  /**
+   * وضعیت اسکیما پس از آخرین بوتِ `GlobalSchemaGuard`.
+   *
+   * عمداً **اطلاعاتی** است و روی `status` یا کد وضعیت HTTP اثری ندارد: نبودِ
+   * یک جدولِ فرعی نباید کل سایت را از پشتِ load balancer بیرون بیندازد. فقط
+   * «تعداد» داده می‌شود تا ساختار داخلی دیتابیس برای عموم افشا نشود؛ نام
+   * دقیق جدول/ستون در لاگِ سرویس و با `sql/PRE-DEPLOY-CHECK.sql` می‌آید.
+   *
+   * نبودِ این فیلد یعنی گارد هنوز در این پروسه اجرا نشده (مثلاً در تست).
+   */
+  schema?: {
+    status: 'ok' | 'degraded';
+    missingTables: number;
+    missingColumns: number;
   };
   /** جزئیات فقط در حالت خرابی — برای اینکه پاسخ سالم کوچک بماند */
   details?: Record<string, string>;
@@ -71,6 +90,19 @@ export class HealthService {
     };
 
     if (Object.keys(details).length > 0) report.details = details;
+
+    // اطلاعاتی (به‌ بالا نمی‌رود تا `status`/کد وضعیت را عوض نکند).
+    const schemaReport = getSchemaBootReport();
+    if (schemaReport) {
+      report.schema = {
+        status: isSchemaComplete(schemaReport) ? 'ok' : 'degraded',
+        missingTables: schemaReport.missingTables.length,
+        missingColumns: Object.values(schemaReport.missingColumns).reduce(
+          (total, columns) => total + columns.length,
+          0,
+        ),
+      };
+    }
 
     return report;
   }

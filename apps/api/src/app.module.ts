@@ -19,6 +19,7 @@ import { ClubModule } from './club/club.module';
 import { isRuntimeFlagEnabled } from './common/config/runtime-flags';
 import { createThrottlerOptions } from './common/config/throttler.config';
 import { TypeOrmConfigService } from './common/database/typeorm.config';
+import { GlobalSchemaGuard } from './common/schema/global-schema-guard.service';
 import { FilesModule } from './files/files.module';
 import { HealthModule } from './health/health.module';
 import { LocationsModule } from './locations/locations.module';
@@ -98,6 +99,17 @@ import { WalletModule } from './wallet/wallet.module';
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
     },
+    /*
+     * گارد اسکیمای سراسری — عمداً در **ماژول ریشه** ثبت شده است.
+     *
+     * Nest هوک‌های `onApplicationBootstrap` را بر اساس `distance` به‌صورت
+     * **نزولی** اجرا می‌کند؛ ریشهٔ درخت (همین ماژول) `distance = 1` می‌گیرد و
+     * ماژول‌های عمیق‌تر عدد بزرگ‌تر، پس ریشه **آخرین** است. یعنی این گارد بعد
+     * از همهٔ گاردهای ماژولی (`ClubSchemaService` و `renames`هایش،
+     * `BookingSchemaService`، ...) می‌آید و فقط چیزی را که آن‌ها جا انداخته‌اند
+     * اضافه می‌کند — بدون هیچ تعارضی با تغییر نام‌هایشان.
+     */
+    GlobalSchemaGuard,
   ],
 })
 export class AppModule {}
