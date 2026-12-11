@@ -1,22 +1,6 @@
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { Booking } from 'src/booking/entities/booking.entity';
-import { ensureEntitySchema } from 'src/common/utils/schema-guard.util';
-
-import { ClubModule } from './club.module';
-import { ClubSchemaService } from './club-schema.service';
-import { ClubAutomaticSmsLog } from './entities/club-automatic-sms-log.entity';
-import { ClubAutomaticSmsSettings } from './entities/club-automatic-sms-settings.entity';
-import { ClubCustomer } from './entities/club-customer.entity';
-import { CustomerGroup } from './entities/customer-group.entity';
-import { SmsCampaign } from './entities/sms-campaign.entity';
-
-jest.mock('src/common/utils/schema-guard.util', () => {
-  const actual = jest.requireActual('src/common/utils/schema-guard.util');
-  return { ...actual, ensureEntitySchema: jest.fn() };
-});
-
-// @nestjs/schedule فقط ESM است؛ این تست به دکوریتور Cron نیازی ندارد.
+// @nestjs/schedule فقط برای دکوریتورها لازم است؛ این تست هیچ cron اجرا نمی‌کند.
 jest.mock('@nestjs/schedule', () => ({
+  ScheduleModule: { forRoot: () => ({}) },
   Cron: () => () => undefined,
   CronExpression: {
     EVERY_HOUR: '0 0 * * * *',
@@ -24,79 +8,40 @@ jest.mock('@nestjs/schedule', () => ({
   },
 }));
 
-const mockedEnsure = ensureEntitySchema as jest.MockedFunction<
-  typeof ensureEntitySchema
->;
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Booking } from 'src/booking/entities/booking.entity';
+import { GlobalSchemaGuard } from 'src/common/schema/global-schema-guard.service';
+
+import { AppModule } from '../app.module';
+import { ClubModule } from './club.module';
+import { ClubAutomaticSmsSchemaService } from './club-automatic-sms.schema.service';
+import { ClubSchemaService } from './club-schema.service';
+import { ClubAutomaticSmsLog } from './entities/club-automatic-sms-log.entity';
+import { ClubAutomaticSmsSettings } from './entities/club-automatic-sms-settings.entity';
+import { ClubCustomer } from './entities/club-customer.entity';
+import { CustomerGroup } from './entities/customer-group.entity';
+import { SmsCampaign } from './entities/sms-campaign.entity';
+import { SmsCampaignSchemaService } from './sms-campaign.schema.service';
 
 /**
- * سیم‌کشی گارد جامع اسکیمای باشگاه.
- *
- * چرا این تست؟ اگر `ClubSchemaService` در `providers` نباشد، هیچ گاردی
- * جدول‌های `club_customers`/`customer_groups` را نمی‌سازد و **هر سه تب**
- * «مرکز پیامک باشگاه» در production ۵۰۳ می‌شود — همان باگ گزارش‌شده.
- * DI اشتباه هم باعث می‌شود کل API بالا نیاید، پس هر دو جنبه سنجیده می‌شود.
+ * قرارداد مالکیت schema: تمام DDL ها فقط توسط GlobalSchemaGuard انجام شوند.
+ * ثبت هم‌زمان گاردهای club و گارد سراسری باعث race در CREATE/ALTER یک جدول
+ * می‌شد و می‌توانست بعضی جدول‌ها یا ستون‌ها را نیمه‌کاره باقی بگذارد.
  */
-describe('ClubSchemaService — سیم‌کشی و ترتیب', () => {
-  const originalFlag = process.env.ENABLE_SCHEMA_MUTATIONS;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockedEnsure.mockResolvedValue({
-      table: 'x',
-      created: false,
-      addedColumns: [],
-      renamedColumns: [],
-      warnings: [],
-    });
-  });
-
-  afterAll(() => {
-    if (originalFlag === undefined) delete process.env.ENABLE_SCHEMA_MUTATIONS;
-    else process.env.ENABLE_SCHEMA_MUTATIONS = originalFlag;
-  });
-
-  it('در ClubModule ثبت شده تا هنگام بوت اجرا شود', () => {
-    const providers: unknown[] =
+describe('Club schema guard wiring', () => {
+  it('گارد سراسری تنها مالکِ بوت و تعمیر schema برنامه است', () => {
+    const rootProviders: unknown[] =
+      Reflect.getMetadata('providers', AppModule) ?? [];
+    const clubProviders: unknown[] =
       Reflect.getMetadata('providers', ClubModule) ?? [];
-    expect(providers).toContain(ClubSchemaService);
+
+    expect(rootProviders).toContain(GlobalSchemaGuard);
+    expect(clubProviders).not.toContain(ClubSchemaService);
+    expect(clubProviders).not.toContain(ClubAutomaticSmsSchemaService);
+    expect(clubProviders).not.toContain(SmsCampaignSchemaService);
   });
 
-  it('همهٔ پنج جدول باشگاه را با ترتیب والد→فرزند گارد می‌کند', async () => {
-    process.env.ENABLE_SCHEMA_MUTATIONS = 'true';
-
-    const service = new ClubSchemaService({} as never);
-    await service.ensureReady();
-
-    const guarded = mockedEnsure.mock.calls.map(call => call[1]);
-
-    expect(guarded).toEqual([
-      CustomerGroup,
-      ClubCustomer,
-      SmsCampaign,
-      ClubAutomaticSmsSettings,
-      ClubAutomaticSmsLog,
-    ]);
-  });
-
-  it('برای ستون‌های قدیمی camelCase نام درست snake_case را می‌فرستد', async () => {
-    process.env.ENABLE_SCHEMA_MUTATIONS = 'true';
-
-    await new ClubSchemaService({} as never).ensureReady();
-
-    const callFor = (entity: unknown) =>
-      mockedEnsure.mock.calls.find(call => call[1] === entity);
-
-    // بدون این renames، نصب‌هایی که ستون `messageIds`/`isDefault` دارند
-    // تا ابد با ER_BAD_FIELD_ERROR (و ۵۰۳) شکست می‌خورند.
-    expect(callFor(SmsCampaign)?.[2]?.renames).toEqual({
-      messageIds: 'message_ids',
-    });
-    expect(callFor(CustomerGroup)?.[2]?.renames).toEqual({
-      isDefault: 'is_default',
-    });
-  });
-
-  it('جدول‌های وابسته به Booking هم در forFeature هستند (وگرنه DI می‌شکند)', () => {
+  it('entityهای لازم برای queryهای باشگاه در TypeOrmModule ثبت هستند', () => {
     const imports: any[] = Reflect.getMetadata('imports', ClubModule) ?? [];
     const featureModule = imports.find(
       imported => imported?.module?.name === 'TypeOrmModule',
@@ -116,20 +61,5 @@ describe('ClubSchemaService — سیم‌کشی و ترتیب', () => {
     ]) {
       expect(tokens).toContain(getRepositoryToken(entity));
     }
-  });
-
-  it('شکست گارد، بوت را نمی‌شکند و اجرای بعدی دوباره تلاش می‌کند', async () => {
-    process.env.ENABLE_SCHEMA_MUTATIONS = 'true';
-
-    mockedEnsure.mockRejectedValueOnce(new Error('CREATE denied'));
-
-    const service = new ClubSchemaService({} as never);
-    // نباید throw کند: یک DDL ناموفق نباید API را از دسترس خارج کند.
-    await expect(service.ensureReady()).resolves.toBeUndefined();
-
-    // و نباید «برای همیشه خراب» بماند.
-    mockedEnsure.mockClear();
-    await service.ensureReady();
-    expect(mockedEnsure).toHaveBeenCalledTimes(5);
   });
 });

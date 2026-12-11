@@ -322,6 +322,41 @@ maybeDescribe('GlobalSchemaGuard — گارد اسکیمای سراسری (real 
     }
   });
 
+  it('نام ستون‌های قدیمی باشگاه را به نام entityهای فعلی migrate می‌کند', async () => {
+    setFlag('true');
+    const dataSource = await buildDataSource(true);
+
+    try {
+      await dataSource.query(
+        'ALTER TABLE customer_groups RENAME COLUMN is_default TO isDefault',
+      );
+      await dataSource.query(
+        'ALTER TABLE club_sms_campaigns RENAME COLUMN message_ids TO messageIds',
+      );
+
+      const guard = new GlobalSchemaGuard(dataSource);
+      await guard.ensureReady();
+
+      const groupColumns = await columnsOf(dataSource, 'customer_groups');
+      const campaignColumns = await columnsOf(dataSource, 'club_sms_campaigns');
+      expect(groupColumns.has('is_default')).toBe(true);
+      expect(groupColumns.has('isDefault')).toBe(false);
+      expect(campaignColumns.has('message_ids')).toBe(true);
+      expect(campaignColumns.has('messageIds')).toBe(false);
+
+      const report = getSchemaBootReport();
+      expect(report?.renamedColumns.customer_groups).toContain(
+        'isDefault ← is_default',
+      );
+      expect(report?.renamedColumns.club_sms_campaigns).toContain(
+        'messageIds ← message_ids',
+      );
+      expect(isSchemaComplete(report)).toBe(true);
+    } finally {
+      await dataSource.destroy();
+    }
+  });
+
   it('idempotent است: اجرای دوم هیچ چیزی نمی‌سازد', async () => {
     setFlag('true');
     const dataSource = await buildDataSource(true);

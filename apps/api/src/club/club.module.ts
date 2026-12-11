@@ -10,15 +10,12 @@ import { ClubController } from './club.controller';
 import { ClubService } from './club.service';
 import { ClubAutomaticSmsController } from './club-automatic-sms.controller';
 import { ClubAutomaticSmsCron } from './club-automatic-sms.cron';
-import { ClubAutomaticSmsSchemaService } from './club-automatic-sms.schema.service';
 import { ClubAutomaticSmsService } from './club-automatic-sms.service';
-import { ClubSchemaService } from './club-schema.service';
 import { ClubAutomaticSmsLog } from './entities/club-automatic-sms-log.entity';
 import { ClubAutomaticSmsSettings } from './entities/club-automatic-sms-settings.entity';
 import { ClubCustomer } from './entities/club-customer.entity';
 import { CustomerGroup } from './entities/customer-group.entity';
 import { SmsCampaign } from './entities/sms-campaign.entity';
-import { SmsCampaignSchemaService } from './sms-campaign.schema.service';
 import { SmsCampaignService } from './sms-campaign.service';
 import { SmsCampaignsAdminController } from './sms-campaigns.admin.controller';
 
@@ -50,23 +47,9 @@ import { SmsCampaignsAdminController } from './sms-campaigns.admin.controller';
     SmsIrService,
     ClubAutomaticSmsService,
     ClubAutomaticSmsCron,
-    /*
-     * گارد جامع اسکیمای باشگاه مشتریان — **همهٔ پنج جدول** با ترتیب درست
-     * (والد قبل از فرزند) و با هم‌نام‌سازی ستون‌های قدیمی camelCase به
-     * snake_case. علت وجودش: جدول‌های `club_customers` و `customer_groups`
-     * هیچ گاردی نداشتند و چند ستون (`is_default`، `message_ids`) نام
-     * entity با نام SQL یکی نبود؛ نتیجه، ۵۰۳ شدن **هر سه تب** «مرکز پیامک
-     * باشگاه» بود.
-     */
-    ClubSchemaService,
-    /*
-     * گاردهای قبلی عمداً نگه داشته شده‌اند (نه حذف): تست‌های واحد و
-     * `PRE-DEPLOY-CHECK`/`ENVIRONMENT.md` به آن‌ها اشاره دارند و اجرای
-     * دوبارهٔ idempotent آن‌ها هزینه‌ای ندارد. `ClubSchemaService` نسخهٔ
-     * کامل و ترتیب‌دار همان کار است.
-     */
-    ClubAutomaticSmsSchemaService,
-    SmsCampaignSchemaService,
+    // اسکیماهای دیتابیس، شامل همهٔ جدول‌های باشگاه، فقط توسط
+    // GlobalSchemaGuard در AppModule تعمیر می‌شوند. ثبت گاردهای ماژولی
+    // موازی باعث race بین چند CREATE/ALTER روی همین جدول‌ها می‌شد.
   ],
   exports: [ClubService],
 })

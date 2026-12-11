@@ -69,10 +69,11 @@ describe('ClubModule — سیم‌کشی پیامک خودکار', () => {
     }
   });
 
-  it('سرویس، کرون و گارد اسکیما همه provider هستند', () => {
+  it('سرویس و کرون provider هستند؛ schema guard به‌صورت سراسری اجرا می‌شود', () => {
     expect(providers).toContain(ClubAutomaticSmsService);
     expect(providers).toContain(ClubAutomaticSmsCron);
-    expect(providers).toContain(ClubAutomaticSmsSchemaService);
+    // گارد محلی عمداً ثبت نیست تا با GlobalSchemaGuard روی DDL race نکند.
+    expect(providers).not.toContain(ClubAutomaticSmsSchemaService);
   });
 
   it('کنترلر آرایشگر برای تب‌های دراور ثبت شده است', () => {

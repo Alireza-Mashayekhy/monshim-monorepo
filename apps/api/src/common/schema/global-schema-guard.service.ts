@@ -16,6 +16,17 @@ import {
 import { SchemaBootReport, setSchemaBootReport } from './schema-boot-report';
 
 /**
+ * نام‌های قدیمی ستون‌هایی که در نسخه‌های قبلی با نام property ساخته شده‌اند.
+ * این نقشه باید در تنها گاردِ مسئول جدول‌های باشگاه اعمال شود؛ اجرای چند
+ * گاردِ هم‌زمان برای یک جدول باعث race در CREATE/ALTER و خروجی schema نیمه‌کاره
+ * می‌شد.
+ */
+const LEGACY_COLUMN_RENAMES: Record<string, Record<string, string>> = {
+  customer_groups: { isDefault: 'is_default' },
+  club_sms_campaigns: { messageIds: 'message_ids' },
+};
+
+/**
  * گارد اسکیمای **سراسری** — آخرین لایهٔ دفاع در برابر ۵۰۳ «زیرساخت پایگاه
  * داده آماده نیست».
  *
@@ -43,15 +54,15 @@ import { SchemaBootReport, setSchemaBootReport } from './schema-boot-report';
  *
  * ## کار این گارد
  *
- * در **آخرین** بوت (providerِ `AppModule` → بعد از همهٔ گاردهای ماژولی، پس
- * `renames`ها قبلاً اعمال شده‌اند) روی **هر entityِ ثبت‌شده در DataSource**
- * یک `ensureEntitySchema` می‌زند:
+ * در بوت روی **هر entityِ ثبت‌شده در DataSource** یک `ensureEntitySchema`
+ * می‌زند. همین گارد تنها مالک DDL جدول‌های باشگاه است تا چند hook موازی
+ * روی یک جدول race نکنند؛ renameهای قدیمی باشگاه نیز همین‌جا انجام می‌شوند:
  *
  *  • جدول نیست → از روی متادیتای entity ساخته می‌شود (ترتیب، از والد به فرزند،
  *    بر اساس FOREIGN KEY تا MySQL با «Failed to open the referenced table»
  *    ردشان نکند).
- *  • ستون جا افتاده → idempotent اضافه می‌شود. هیچ‌چیز حذف/تغییر نام داده
- *    نمی‌شود و دست‌نخورده‌ماندن داده‌های موجود تضمین است.
+ *  • ستون جا افتاده → idempotent اضافه می‌شود؛ نام‌های قدیمی مشخص‌شده نیز
+ *    با حفظ داده تغییر می‌کنند و هیچ ستونی حذف نمی‌شود.
  *  • `ENABLE_SCHEMA_MUTATIONS=false` → فقط **بازرسیِ فقط‌خواندنی**؛ هیچ DDL
  *    اجرا نمی‌شود ولی دقیقاً گزارش می‌دهد کدام فایل `sql/` باید دستی زده شود.
  *
@@ -101,6 +112,7 @@ export class GlobalSchemaGuard implements OnApplicationBootstrap {
 
     const createdTables: string[] = [];
     const addedColumns: Record<string, string[]> = {};
+    const renamedColumns: Record<string, string[]> = {};
     const warnings: string[] = [];
     const failedTables: string[] = [];
 
@@ -119,11 +131,20 @@ export class GlobalSchemaGuard implements OnApplicationBootstrap {
             const report = await ensureEntitySchema(
               this.dataSource,
               toEntityTarget(meta),
-              { only: phase },
+              {
+                only: phase,
+                renames:
+                  phase === 'columns'
+                    ? LEGACY_COLUMN_RENAMES[meta.tableName]
+                    : undefined,
+              },
             );
             if (report.created) createdTables.push(report.table);
             if (report.addedColumns.length > 0) {
               addedColumns[report.table] = report.addedColumns;
+            }
+            if (report.renamedColumns.length > 0) {
+              renamedColumns[report.table] = report.renamedColumns;
             }
             warnings.push(...report.warnings);
           } catch (error) {
@@ -145,6 +166,7 @@ export class GlobalSchemaGuard implements OnApplicationBootstrap {
       mutationsEnabled,
       createdTables,
       addedColumns,
+      renamedColumns,
       warnings,
       failedTables,
       missingTables: gaps.map(gap => gap.table),
@@ -187,6 +209,15 @@ export class GlobalSchemaGuard implements OnApplicationBootstrap {
     if (addedEntries.length > 0) {
       this.logger.log(
         `ستون‌های جامانده اضافه شدند: ${addedEntries
+          .map(([table, columns]) => `${table}(${columns.join('، ')})`)
+          .join(' — ')}`,
+      );
+    }
+
+    const renamedEntries = Object.entries(report.renamedColumns);
+    if (renamedEntries.length > 0) {
+      this.logger.log(
+        `نام ستون‌های قدیمی اصلاح شدند: ${renamedEntries
           .map(([table, columns]) => `${table}(${columns.join('، ')})`)
           .join(' — ')}`,
       );
