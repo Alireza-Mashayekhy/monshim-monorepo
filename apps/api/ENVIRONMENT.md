@@ -149,34 +149,47 @@
   2. **دو فاز:** اول اسکلِتِ جدول‌های ناموجود، بعد افزودن ستون‌های جامانده.
      این فازبندی لازم است چون `ALTER TABLE` روی جدولی که فرزندانش به جدولِ
      هنوزساخته‌نشده FK دارند می‌تواند شکست بخورد.
-  3. گزارش را در `SchemaBootReport` می‌گذارد و `GET /api/health/ready` فقط
-     **تعداد** جدول/ستونِ جامانده را گزارش می‌کند (نه نامشان) و **هیچ‌وقت**
-     با آن `status` یا کد HTTP را عوض نمی‌کند.
-  - اگر `ENABLE_SCHEMA_MUTATIONS=false` باشد هیچ DDL نمی‌زند و فقط شکاف‌ها را
-    با ERROR در لاگ نام‌می‌برد.
-  - **هرگز بوت را متوقف نمی‌کند.** خطای DDL فقط WARN/ERROR است؛ تا رفع نشود
-    درخواست‌های همان بخش ۵۰۳ می‌گیرند.
+  3. گزارش را در `SchemaBootReport` می‌گذارد. `GET /api/health/ready` تعداد
+     شکاف‌های اسکیما را نشان می‌دهد؛ این تعداد فعلاً به‌تنهایی کد HTTP را عوض
+     نمی‌کند، پس پس از مهاجرت باید `schema.status=ok` و هر دو شمارنده صفر باشند.
+  - مقدار پیش‌فرض `ENABLE_SCHEMA_MUTATIONS` برابر `true` است. اگر صریحاً
+    `false` شود، هیچ DDL اجرا نمی‌شود و شکاف‌ها در لاگ ERROR می‌آیند.
+  - **بوت را متوقف نمی‌کند.** اگر MySQL اجازهٔ `CREATE`/`ALTER` ندهد، اپ بالا
+    می‌آید اما مسیرهایی که به جدول/ستون ناقص وابسته‌اند ۵۰۳ می‌دهند.
   - پوشش نمی‌دهد: دادهٔ seed، `UNIQUE KEY`/ایندکسی که روی entity تعریف نشده،
-    و rename هایی که در `renames` گاردهای ماژولی نیامده.
-- **مرکز پیامک باشگاه (هر سه تب: گروهی، تولد، ترمیم)`**
-`ClubSchemaService`هنگام بوت **همهٔ پنج جدول** باشگاه را با ترتیب درست
-(والد قبل از فرزند) و idempotent بررسی/می‌سازد:`customer_groups`→`club_customers`→`club_sms_campaigns`→`club_automatic_sms_settings`→`club_automatic_sms_logs`. اگر `ENABLE_SCHEMA_MUTATIONS=true`باشد و جدولی
-نباشد، از روی متادیتای entity ساخته می‌شود؛ پس deploy بدون اجرای دستی SQL هم
-بالا می‌آید. برای بررسی سریع:`sql/PRE-DEPLOY-CHECK.sql`.
-  - **باگ واقعی ۱ (۵۰۳ روی هر سه تب):** `club_customers` و `customer_groups`
-    هیچ گاردی نداشتند و `sql/club-customers.sql` هم با
-    `REFERENCES users (id)` نوشته شده بود؛ جدول واقعی `user` است (TypeORM نام
-    کلاس entity را می‌گذارد و هیچ naming strategy سراسری نداریم). MySQL کل
-    `CREATE TABLE` را با `ERROR 1824` رد می‌کرد، پس جدول‌ها **هرگز** ساخته
-    نمی‌شدند. حالا هر سه فایل SQL اصلاح شده‌اند (`club-customers.sql`،
-    `public-page.sql`، `user-national-code.sql`).
-  - **باگ واقعی ۲ (نام ستون):** `CustomerGroup.isDefault` و
-    `SmsCampaign.messageIds` بدون `name:` بودند، پس TypeORM ستون camelCase
-    می‌خواند و SQL ستون snake_case می‌ساخت → `ER_BAD_FIELD_ERROR` → ۵۰۳.
-    اکنون هر دو `name` صریح دارند و `ClubSchemaService` ستون قدیمی camelCase
-    نصب‌های موجود را **rename** می‌کند (داده حفظ می‌شود، نه ستون جدید).
-  - **باگ واقعی ۳ (تب تولد بی‌استفاده):** هیچ ستون تاریخ تولدی روی
-    `club_customers` نبود و تنها منبع `user.birthDate` بود که آرایشگر به آن
-    دسترسی ندارد. ستون `club_customers.birth_date` اضافه شد، در فرم مشتری
-    قابل ثبت/ویرایش است و preview/cron اول آن و بعد `user.birthDate` را
-    می‌خواند. برای ساخت دستی: `sql/club-customers-birth-date.sql`.
+    و نام‌های legacy ناشناخته. دو نام قدیمی باشگاه در `renames` صریحاً map شده‌اند.
+- **مرکز مشتریان و پیامک باشگاه:** هر پنج جدول (`customer_groups`,
+  `club_customers`, `club_sms_campaigns`, `club_automatic_sms_settings`,
+  `club_automatic_sms_logs`) توسط همان `GlobalSchemaGuard` در `AppModule`
+  بررسی می‌شوند؛ `ClubModule` گارد DDL جداگانه‌ای ثبت نمی‌کند تا چند گارد
+  هم‌زمان روی جدول‌ها race نکنند. ترتیب وابستگی FK از metadata تعیین می‌شود.
+  نام ستون‌های قدیمی `customer_groups.isDefault` و
+  `club_sms_campaigns.messageIds` با حفظ داده به نام snake_case تغییر می‌کند
+  اگر فقط نام قدیمی موجود باشد. اگر هر دو نام موجود باشند، اجرای
+  `sql/club-schema-hardening.sql` داده را به ستون جدید کپی و ستون legacy را
+  حذف می‌کند.
+- **۳ علت ۵۰۳ ثبت‌شده برای club/customers:**
+  1. جدول‌های باشگاه در دیتابیس برنامه وجود نداشتند.
+  2. ستون entity مورد انتظار `is_default`/`message_ids` با ستون قدیمی
+     `isDefault`/`messageIds` یکی نبود.
+  3. مهاجرت روی `monshim_restore_test` اجرا شده بود، در حالی که خطاهای برنامه
+     نام دیتابیس `monshim` را نشان می‌دهند. اجرای migration روی restore-test
+     دیتابیس برنامه را تغییر نمی‌دهد.
+- **رفع روی سرور production:** اول بکاپ بگیرید و مطمئن شوید متغیرهای اتصال،
+  مخصوصاً `DATABASE_NAME`، به دیتابیس برنامه اشاره می‌کنند. اسکریپت با
+  `--expect-database` در صورت انتخاب دیتابیس اشتباه پیش از هر DDL متوقف می‌شود:
+
+  ```bash
+  cd /var/www/monshim-monorepo/apps/api
+  # ابتدا وضعیت را ببینید؛ خروجی باید صریحاً monshim باشد.
+  node scripts/apply-migrations.js --status --expect-database monshim
+  # پس از بکاپ، اجرای migration روی دیتابیس واقعی:
+  DATABASE_NAME=monshim node scripts/apply-migrations.js --expect-database monshim
+  ```
+
+  دستور دوم باید در پایان `PRE-DEPLOY-CHECK` را بدون مشکل تمام کند (exit code
+  غیرصفر یعنی هنوز چیزی ناقص است). سپس نسخهٔ جدید API را build/restart کنید.
+  در لاگ بوت باید `GlobalSchemaGuard: همهٔ ... جدول/entity کامل است` ببینید و
+  `/api/health/ready` باید `schema.status=ok`, `missingTables=0`,
+  `missingColumns=0` گزارش کند. اگر هنوز جدول/ستون کم است، `ENABLE_SCHEMA_MUTATIONS`
+  را بررسی کنید و با همان DB user برنامه مجوزهای `CREATE`/`ALTER` را تأیید کنید.

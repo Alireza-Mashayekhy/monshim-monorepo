@@ -356,15 +356,12 @@ async function runFile(sql, execute, options = {}) {
 }
 
 /**
- * ردیف‌هایی که برخلاف نامشان، «MISSING» برایشان **درست** است.
- *
- * `PRE-DEPLOY-CHECK` سه نوع ردیف دارد:
+ * دسته‌بندی وضعیت‌های `PRE-DEPLOY-CHECK` برای ستون‌های گاردشده و legacy:
  *   ۱. ستون/جدولی که باید **باشد** → `MISSING` یعنی مشکل.
- *   ۲. جدولی که گارد بوت (onModuleInit) می‌سازد، نه `sql/` → بعد از اجرای
- *      این اسکریپت هم `MISSING` می‌ماند و طبیعی است؛ سرویس در بوت می‌سازدش.
- *   ۳. ستون **قدیمی** camelCase که باید rename شده باشد → بودنش مشکل است،
- *      پس `MISSING` یعنی **سالم**. اگر این‌ها را «مشکل» بشماریم، اپراتور
- *      دنبال باگی می‌گردد که وجود ندارد.
+ *   ۲. جدولی که گارد بوت می‌سازد، نه `sql/` → بعد از اجرای این اسکریپت هم
+ *      `MISSING` می‌ماند و طبیعی است؛ گارد در بوت می‌سازدش.
+ *   ۳. ستون **قدیمی** camelCase که باید rename شده باشد → SQL برای نبودش
+ *      `OK` و برای بودنش `LEGACY` می‌دهد؛ فقط `OK` سالم است.
  */
 const GUARDED_AT_BOOT = [
   'barber_profile.pending_changes',
@@ -375,7 +372,7 @@ const GUARDED_AT_BOOT = [
   'site_settings.commission_max_amount',
 ];
 
-/** ردیف‌هایی که MISSING بودنشان یعنی «سالم» (ستون قدیمی که نباید باشد). */
+/** ردیف‌هایی که باید در PRE-DEPLOY-CHECK وضعیت `OK` داشته باشند. */
 const LEGACY_MUST_BE_ABSENT = [
   'customer_groups.isDefault',
   'club_sms_campaigns.messageIds',
@@ -397,21 +394,36 @@ function summarizeCheck(rows) {
 
   for (const row of list) {
     const req = String(row.requirement ?? '');
-    const ok = String(row.status) === 'OK';
+    const status = String(row.status ?? '').trim().toUpperCase();
+    const ok = status === 'OK';
     if (isLegacy(req)) {
-      // ستون قدیمی نباید باشد: OK یعنی هنوز هست → مشکل
-      if (ok) problems.push({ ...row, reason: 'ستون قدیمی camelCase هنوز هست (باید rename شود)' });
-      else discovered.push(row);
+      // در PRE-DEPLOY-CHECK، `OK` یعنی ستون قدیمی نیست و `LEGACY` یعنی هست.
+      // هر وضعیت غیر-OK برای یک ستون legacy باید fail-closed باشد.
+      if (!ok) {
+        problems.push({
+          ...row,
+          reason: 'ستون قدیمی camelCase هنوز هست (باید rename شود)',
+        });
+      }
       continue;
     }
     if (ok) continue;
-    if (isGuarded(req)) {
+    if (isGuarded(req) && status === 'MISSING') {
       // گارد بوت می‌سازدش — مشکل اسکریپت نیست
       discovered.push(row);
       continue;
     }
     missing.push(row);
     problems.push(row);
+  }
+
+  // اگر query اجرا شد ولی هیچ ردیفی برنگشت، «سبز» اعلام‌کردن خطرناک است.
+  if (list.length === 0) {
+    problems.push({
+      requirement: 'PRE-DEPLOY-CHECK result',
+      status: 'NO_ROWS',
+      reason: 'بررسی نهایی هیچ ردیفی برنگرداند؛ نتیجه قابل تأیید نیست.',
+    });
   }
 
   return {

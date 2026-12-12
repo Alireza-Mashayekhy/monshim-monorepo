@@ -20,8 +20,8 @@
  *      باعث می‌شد MySQL روی اولین `Duplicate column` بقیهٔ `ADD COLUMN`ها را
  *      رها کند — اسکیما نیمه‌کاره و گزارش سبز.)
  *   ۴. خطای واقعی را صریح گزارش می‌کند و با کد خروج غیرصفر خارج می‌شود.
- *   ۵. در پایان `PRE-DEPLOY-CHECK.sql` را اجرا می‌کند و هر `MISSING` را
- *      فهرست می‌کند.
+ *   ۵. در پایان `PRE-DEPLOY-CHECK.sql` را اجرا می‌کند؛ `MISSING` واقعی،
+ *      ستون `LEGACY` یا اجرای ناموفق/بی‌نتیجهٔ check هم exit code غیرصفر دارد.
  *
  * ## استفاده
  *
@@ -33,6 +33,9 @@
  *
  *   # فقط یک فایل و بعدش (مثلاً بعد از خطای شبکه)
  *   node scripts/apply-migrations.js --from club-customers.sql
+ *
+ *   # اطمینان از اینکه مهاجرت روی دیتابیس production اجرا می‌شود
+ *   node scripts/apply-migrations.js --expect-database monshim
  *
  *   # ادامه‌دادن با وجود خطا (خطرناک — فقط اگر مطمئنید)
  *   node scripts/apply-migrations.js --force
@@ -94,6 +97,10 @@ async function main() {
       const i = argv.indexOf('--from');
       return i !== -1 ? argv[i + 1] : null;
     })(),
+    expectedDatabase: (() => {
+      const i = argv.indexOf('--expect-database');
+      return i === -1 ? null : (argv[i + 1] ?? '');
+    })(),
   };
 
   // .env از apps/api (همان جایی که سرویس می‌خواند)، سپس از cwd.
@@ -127,6 +134,21 @@ async function main() {
       log(`     ${set ? paint('green', '✔') : paint('red', '✖')} ${k}`);
     }
     log(`\n  ${paint('dim', 'منبع: apps/api/.env یا متغیرهای محیط پروسه')}\n`);
+    process.exit(2);
+  }
+
+  if (flags.expectedDatabase !== null && !flags.expectedDatabase) {
+    log('');
+    bad('برای --expect-database باید نام دیتابیس را هم وارد کنید.');
+    process.exit(2);
+  }
+  if (flags.expectedDatabase && flags.expectedDatabase !== cfg.database) {
+    log('');
+    bad(
+      `دیتابیس تنظیم‌شده «${cfg.database}» با دیتابیس مورد انتظار ` +
+        `«${flags.expectedDatabase}» یکی نیست؛ هیچ تغییری اعمال نشد.`,
+    );
+    log(`  ${paint('dim', 'DATABASE_NAME را بررسی کنید و بعد دوباره اجرا کنید.')}\n`);
     process.exit(2);
   }
 
@@ -268,6 +290,7 @@ async function main() {
     let totalApplied = 0;
     let totalAlready = 0;
     const failures = [];
+    let preDeployFailed = false;
     // جدول‌هایی که همین اجرا می‌سازد — تا فایل‌های بعدی بتوانند به آن‌ها
     // تکیه کنند (مثلاً club_customers که club-customers.sql می‌سازد).
     const createdNow = new Set();
@@ -366,12 +389,13 @@ async function main() {
           const summary = summarizeCheck(rows);
 
           if (summary.discovered.length) {
-            info(`${summary.discovered.length} ردیف طبیعی است (گارد بوت می‌سازد یا ستون قدیمی است) — نه مشکل.`);
+            info(`${summary.discovered.length} ستون به‌وسیلهٔ گارد بوت ساخته می‌شود — نه مشکل migration.`);
           }
 
           if (summary.ok) {
             ok(`هیچ مشکل واقعی نمانده (${summary.total} بررسی).`);
           } else {
+            preDeployFailed = true;
             bad(`${summary.problems.length} مورد واقعاً مشکل دارد:`);
             for (const row of summary.problems) {
               log(`     ${paint('red', '✖')} ${row.requirement}`);
@@ -380,8 +404,13 @@ async function main() {
             hints.push('این ردیف‌ها را طبق sql/README-ORDER.md برطرف کنید.');
           }
         } catch (error) {
-          warn(`PRE-DEPLOY-CHECK اجرا نشد: ${error.message}`);
+          preDeployFailed = true;
+          bad(`PRE-DEPLOY-CHECK اجرا نشد: ${error.message}`);
+          hints.push('تا اجرای موفق PRE-DEPLOY-CHECK، deploy را ادامه ندهید.');
         }
+      } else {
+        preDeployFailed = true;
+        bad('فایل sql/PRE-DEPLOY-CHECK.sql پیدا نشد؛ نتیجهٔ مهاجرت تأیید نشد.');
       }
     }
 
@@ -405,7 +434,7 @@ async function main() {
     }
     log('');
 
-    process.exitCode = failures.length ? 1 : 0;
+    process.exitCode = failures.length || preDeployFailed ? 1 : 0;
   } finally {
     await conn.end().catch(() => {});
   }

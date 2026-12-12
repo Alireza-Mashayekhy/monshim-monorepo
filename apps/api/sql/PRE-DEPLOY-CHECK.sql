@@ -4,21 +4,20 @@
 -- هدف: قبل از اینکه سرویس جدید بالا بیاید، ببینیم چه چیزی کم است.
 --
 -- چطور تفسیر کنید:
---   * سرویس در بوت **خودش** می‌سازدش — `GlobalSchemaGuard` (همهٔ entity ها)
---     به‌علاوهٔ گاردهای ماژولی (`BarberService.onModuleInit`،
---     `ClubSchemaService`، `BookingSchemaService`، ...). پس اجرای این فایل
---     **قبل از اولین بوت** طبیعی است که MISSING بدهد.
---   * اگر دیتابیس دسترسی `ALTER`/`CREATE` ندهد، گارد فقط لاگ می‌زند و
---     درخواست‌های همان بخش **۵۰۳** می‌گیرند. (استثنا: `barber_profile.
---     is_publicly_visible` را `BarberService.onModuleInit` پرتاب می‌کند →
---     سرویس بالا نمی‌آید → 502.)
---   * پس «MISSING» به‌تنهایی یعنی «هنوز ساخته نشده»، نه «خراب»؛ فقط وقتی
---     بعد از یک بار بالا آمدنِ سرویس همچنان MISSING ماند مشکل واقعی است.
+--   * `GlobalSchemaGuard` در بوت همهٔ entityهای ثبت‌شده را بررسی می‌کند؛
+--     بعضی migrationها و کلیدهای یکتا همچنان باید با فایل‌های sql/ اعمال شوند.
+--   * اگر `ENABLE_SCHEMA_MUTATIONS=false` باشد یا دیتابیس دسترسی
+--     `CREATE`/`ALTER` نداشته باشد، گارد شکاف‌ها را log می‌کند و APIهای مربوط
+--     ممکن است ۵۰۳ بدهند. (استثنا: ستون حیاتی `barber_profile.is_publicly_visible`
+--     پیش از بوت توسط `BarberService` بررسی می‌شود.)
+--   * این check را حتماً روی **همان دیتابیسی** اجرا کنید که API به آن وصل
+--     است؛ اجرای migration روی دیتابیس restore/test، دیتابیس production را
+--     تغییر نمی‌دهد.
 --
 -- اجرا:
 --   mysql -u root -p monshim < apps/api/sql/PRE-DEPLOY-CHECK.sql
 --
--- خروجی: هر ردیف یک ستون مورد نیاز است و ستون `status` می‌گوید OK یا MISSING.
+-- خروجی: هر ردیف وضعیت `OK`, `MISSING` یا (برای ستون قدیمی) `LEGACY` دارد.
 -- ============================================================================
 
 SELECT 'public_page_discounts.starts_at (اجرای migration پیش از deploy)' AS requirement,
@@ -273,11 +272,10 @@ FROM INFORMATION_SCHEMA.TABLES
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'slot_holds'
 
 -- ----------------------------------------------------------------------------
--- جدول‌های باشگاه مشتریان: هیچ‌کدام با فایل sql/ ساخته نمی‌شدند، پس در
--- production (که synchronize خاموش است) فقط از طریق DataSeeder/Drawer با ۵۰۰
--- یا ۵۰۳ می‌شکستند. نمونهٔ واقعی: GET /api/club/campaigns → ۵۰۳.
--- اگر MISSING دیدید: sql/club-*.sql را اجرا کنید یا با
--- ENABLE_SCHEMA_MUTATIONS=true یک‌بار سرویس را بالا بیاورید (گارد بوت می‌سازد).
+-- جدول‌های باشگاه مشتریان: در production که TypeORM synchronize خاموش است،
+-- فقط `GlobalSchemaGuard` یا فایل‌های club-*.sql آن‌ها را می‌سازند.
+-- اگر MISSING دیدید، migration را روی همین دیتابیس اجرا کنید و لاگ بوت
+-- GlobalSchemaGuard را برای خطای مجوز/flag بررسی کنید.
 -- ----------------------------------------------------------------------------
 UNION ALL
 SELECT 'club_sms_campaigns (table — کمپین پیامک گروهی؛ نبودش ۵۰۳ می‌دهد)',
@@ -318,9 +316,10 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'club_automatic_sms_logs'
 --     و ۵۰۳ (زیرساخت پایگاه داده آماده نیست) روی هر سه تب.
 --  ۲. ستون `birth_date` که اصلاً وجود نداشت؛ بدونش تب «تولد» همیشه خالی است.
 --
--- اگر MISMATCH دیدید: با ENABLE_SCHEMA_MUTATIONS=true یک‌بار سرویس را بالا
--- بیاورید (ClubSchemaService ستون قدیمی را تغییر نام می‌دهد و ستون جامانده را
--- اضافه می‌کند) یا sql/club-customers-birth-date.sql را اجرا کنید.
+-- اگر MISMATCH دیدید: با ENABLE_SCHEMA_MUTATIONS=true گارد سراسری ستون‌های
+-- جامانده/legacy-only را repair می‌کند؛ در صورت وجود هم‌زمان نام قدیمی و جدید،
+-- `sql/club-schema-hardening.sql` را اجرا کنید. برای birth_date هم
+-- `sql/club-customers-birth-date.sql` در ترتیب migration لحاظ شده است.
 -- ----------------------------------------------------------------------------
 UNION ALL
 SELECT 'customer_groups.is_default (ستون — نه isDefault؛ نام اشتباه = ۵۰۳)',
