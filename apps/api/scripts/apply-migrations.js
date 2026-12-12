@@ -63,6 +63,10 @@ const path = require('path');
 const { STEPS } = require('./apply-migrations.steps');
 const {
   analyzeFile,
+  createSchemaProbe,
+  extractCreatedTables,
+  findMissingDeclaredColumns,
+  mergeDeclarations,
   planSteps,
   runFile,
   summarizeCheck,
@@ -197,28 +201,27 @@ async function main() {
     }
 
     // ── وضعیت فعلی
-    const [tableRows] = await conn.query(
-      `SELECT TABLE_NAME AS name FROM INFORMATION_SCHEMA.TABLES
-       WHERE TABLE_SCHEMA = DATABASE()`,
-    );
-    const tables = new Set(tableRows.map(r => r.name));
+    /*
+     * ⚠️ تصمیم‌های skip (`skipIfColumn` / `requireColumn` / `requires`) فقط
+     * بر اساس **وضعیت واقعی INFORMATION_SCHEMA** گرفته می‌شوند.
+     *
+     * نسخهٔ قبلی یک `columnCache` داشت که بعد از هر فایل، ستون‌های متن
+     * `CREATE TABLE` را در آن می‌نوشت. روی جدولی که از قبل وجود دارد،
+     * `CREATE TABLE IF NOT EXISTS` هیچ ستونی اضافه نمی‌کند — پس cache
+     * «ستون‌هایی که واقعاً نیستند» را موجود فرض می‌کرد و
+     * `public-page-discount-plan-scope.sql` رد می‌شد. نتیجه در production:
+     *
+     *   QueryFailedError: Unknown column 'PublicPageDiscount.applicable_plan_ids'
+     *
+     * حالا بعد از تغییرات هر فایل، `probe.refresh()` وضعیت را دوباره از
+     * دیتابیس می‌خواند؛ متن SQL فقط برای «تأیید» استفاده می‌شود، نه واقعیت.
+     */
+    const probe = await createSchemaProbe(async sql => {
+      const [rows] = await conn.query(sql);
+      return Array.isArray(rows) ? rows : [];
+    });
     log('');
-    info(`${tables.size} جدول در دیتابیس وجود دارد.`);
-
-    const columnCache = new Map();
-    const probe = {
-      hasTable: t => tables.has(t),
-      hasColumn: (t, c) => Boolean(columnCache.get(`${t}.${c}`)),
-    };
-
-    // ستون‌های لازم برای skipIfColumn / requireColumn را یک‌جا بخوانیم
-    {
-      const [cols] = await conn.query(
-        `SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE()`,
-      );
-      for (const row of cols) columnCache.set(`${row.t}.${row.c}`, true);
-    }
+    info(`${probe.tables().length} جدول در دیتابیس وجود دارد.`);
 
     // ── جدول‌های پایه
     let steps = STEPS;
@@ -259,7 +262,7 @@ async function main() {
     if (flags.status) {
       log('');
       log(paint('bold', '── وضعیت فایل‌ها (بدون اجرا) ──'));
-      const hasTable = tb => tables.has(tb);
+      const hasTable = tb => probe.hasTable(tb);
       for (const step of steps) {
         if (!step.file) continue;
         const missingReq = (step.requires || []).filter(tb => !hasTable(tb));
@@ -291,10 +294,33 @@ async function main() {
     let totalAlready = 0;
     const failures = [];
     let preDeployFailed = false;
-    // جدول‌هایی که همین اجرا می‌سازد — تا فایل‌های بعدی بتوانند به آن‌ها
-    // تکیه کنند (مثلاً club_customers که club-customers.sql می‌سازد).
+    /** جدول‌هایی که در همین اجرا **واقعاً** ساخته شدند (برای گزارش). */
     const createdNow = new Set();
-    const hasTable = tb => tables.has(tb) || createdNow.has(tb);
+    // ستون‌های «اعلام‌شده ولی ناموجود» — در پایان باعث exit code غیرصفر می‌شوند.
+    const schemaGaps = new Set();
+    /** اعلان‌های CREATE TABLE فایل‌هایی که واقعاً اجرا شدند. */
+    const executedDeclarations = [];
+    // تصمیم‌های پیش‌نیاز/skip همیشه از probe زندهٔ دیتابیس می‌آیند.
+    const hasTable = tb => probe.hasTable(tb);
+
+    /*
+     * ستون/جدول‌هایی که `PRE-DEPLOY-CHECK.sql` صریحاً می‌خواهد
+     * (`table.column` یا `table (table)`). برای تفکیک «شکاف مسدودکننده» از
+     * «ستونی که گارد بوت می‌سازد» استفاده می‌شود.
+     */
+    const preDeployRequirements = new Set();
+    {
+      const checkPath = path.join(SQL_DIR, 'PRE-DEPLOY-CHECK.sql');
+      if (fs.existsSync(checkPath)) {
+        const checkSql = fs.readFileSync(checkPath, 'utf8');
+        for (const m of checkSql.matchAll(/'(\w+)\.(\w+)[^']*'/g)) {
+          preDeployRequirements.add(`${m[1]}.${m[2]}`);
+        }
+        for (const m of checkSql.matchAll(/'(\w+) \(table/g)) {
+          preDeployRequirements.add(`جدول ${m[1]}`);
+        }
+      }
+    }
 
     for (const step of steps) {
       if (!step.file) continue;
@@ -326,6 +352,9 @@ async function main() {
 
       const sql = fs.readFileSync(filePath, 'utf8');
       const report = analyzeFile(sql);
+      // جدول‌هایی که این فایل با CREATE TABLE اعلام می‌کند (و ستون‌هایشان).
+      // ⚠️ این «قصد فایل» است، نه واقعیت دیتابیس؛ فقط برای تأیید بعدی.
+      const declaredTables = extractCreatedTables(sql);
 
       if (report.destructive.length) {
         warn(`${step.file} شامل ${report.destructive.join('، ')} است.`);
@@ -349,17 +378,40 @@ async function main() {
         log(paint('green', `✔ ${result.applied} دستور`)
           + (result.alreadyDone ? paint('dim', ` (${result.alreadyDone} از قبل بود)`) : ''));
 
-        // اگر این فایل جدول می‌سازد، برای فایل‌های بعدی «موجود» حساب شود و
-        // ستون‌هایش هم برای skipIfColumn در دسترس باشند.
-        for (const st of report.statements) {
-          const m = st.text.match(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?/i);
-          if (!m) continue;
-          createdNow.add(m[1]);
-          const cols = new Set();
-          for (const cm of st.text.matchAll(/^\s*`?(\w+)`?\s+(?:VARCHAR|CHAR|INT|TINYINT|SMALLINT|BIGINT|DATETIME|TEXT|JSON|DECIMAL|BOOLEAN|TIMESTAMP|ENUM|DOUBLE|FLOAT)/gim)) {
-            cols.add(cm[1]);
+        /*
+         * ⚠️ وضعیت واقعی اسکیما را **دوباره از دیتابیس** بخوان.
+         *
+         * همین‌جاست که باگ قبلی بود: cache از متن `CREATE TABLE` پر می‌شد،
+         * در حالی که `CREATE TABLE IF NOT EXISTS` روی جدول موجود هیچ
+         * ستونی اضافه نمی‌کند. پس تصمیم‌های skip فایل‌های بعدی (مثلاً
+         * `public-page-discount-plan-scope.sql`) با واقعیت جور نبود و
+         * ستون `applicable_plan_ids` هرگز ساخته نمی‌شد → ۵۰۳.
+         */
+        const beforeTables = new Set(probe.tables());
+        await probe.refresh();
+        for (const { table } of declaredTables) {
+          if (!beforeTables.has(table) && probe.hasTable(table)) {
+            createdNow.add(table);
           }
-          for (const c of cols) columnCache.set(`${m[1]}.${c}`, true);
+        }
+
+        // تأیید: هر ستونی که فایل اعلام کرده واقعاً ساخته شد؟
+        // روی جدول ازقبل‌موجود، نبودِ ستون «باگ شناخته‌شده» است و باید
+        // مسیر مهاجرت اختصاصی (مثل public-page-discount-plan-scope.sql)
+        // آن را بسازد — نه اینکه ساکت بماند.
+        executedDeclarations.push(declaredTables);
+        for (const { table, columns } of findMissingDeclaredColumns(
+          declaredTables,
+          probe,
+        )) {
+          warn(
+            `${table}: ستون(ها)ی اعلام‌شده در این فایل ساخته نشد: ${columns.join('، ')}`,
+          );
+          /*
+           * فقط هشدار — این فایل تنها «اعلام» می‌کند و ممکن است فایل مهاجرت
+           * بعدی همین اجرا ستون را بسازد. شکافِ واقعی در پایان اجرا و پس از
+           * خواندن دوبارهٔ INFORMATION_SCHEMA تعیین می‌شود (پایین‌تر).
+           */
         }
       } else {
         log(paint('red', '✖'));
@@ -375,6 +427,69 @@ async function main() {
           log(`  ${paint('dim', 'متوقف شد. برای ادامه با وجود خطا: --force')}`);
           break;
         }
+      }
+    }
+
+    /*
+     * ── تأیید اسکیما از روی دیتابیس (حتی اگر فایلی ناموفق بوده باشد)
+     *
+     * چرا مستقل از PRE-DEPLOY-CHECK؟ چون ریشهٔ باگ production این بود که
+     * گزارشِ سبز هیچ ارتباطی با واقعیت نداشت: `CREATE TABLE IF NOT EXISTS`
+     * اجرا می‌شد، اسکریپت «موفق» می‌گفت، ولی ستون `applicable_plan_ids`
+     * در جدول نبود. حالا همهٔ ستون‌هایی که فایل‌های اجراشده اعلام کرده‌اند
+     * یک‌بار دیگر روی دیتابیس واقعی سنجیده می‌شوند و هر شکاف، exit code را
+     * غیرصفر می‌کند.
+     */
+    if (!flags.dryRun && executedDeclarations.length) {
+      await probe.refresh();
+      const stillMissing = findMissingDeclaredColumns(
+        mergeDeclarations(executedDeclarations),
+        probe,
+      );
+
+      schemaGaps.clear();
+      const guardCovered = [];
+      for (const gap of stillMissing) {
+        if (!probe.hasTable(gap.table)) {
+          schemaGaps.add(`جدول ${gap.table}`);
+          continue;
+        }
+        for (const column of gap.columns) {
+          const key = `${gap.table}.${column}`;
+          /*
+           * چه چیزی «شکست» است و چه چیزی نه؟
+           *
+           *  • ستونی که `PRE-DEPLOY-CHECK.sql` هم می‌خواهد (مثل
+           *    `public_page_discounts.applicable_plan_ids`): شکاف واقعی است،
+           *    چون نه migration ساختنش و نه چک تأییدش سبز نیست → exit ۱.
+           *  • ستونی که فقط در `CREATE TABLE` اعلام شده و چک لازمش ندارد
+           *    (مثل `expires_at`): گارد بوت (`GlobalSchemaGuard`) آن را
+           *    می‌سازد؛ مسدودکردن deploy برایش هشدار اشتباه می‌شد.
+           */
+          if (preDeployRequirements.has(key)) {
+            schemaGaps.add(key);
+          } else {
+            guardCovered.push(key);
+          }
+        }
+      }
+
+      if (guardCovered.length) {
+        info(
+          `${guardCovered.length} ستون اعلام‌شده در CREATE TABLE هنوز نیست و گارد بوت ` +
+            `می‌سازدش: ${guardCovered.join('، ')}`,
+        );
+      }
+
+      if (schemaGaps.size) {
+        log('');
+        log(paint('bold', '── تأیید اسکیما از روی دیتابیس ──'));
+        for (const gap of schemaGaps) bad(`${gap} در دیتابیس نیست.`);
+        hints.push(
+          'ستون‌هایی که با CREATE TABLE IF NOT EXISTS ساخته نشدند (جدول از قبل بود) ' +
+            'باید با یک مهاجرت ALTER idempotent اضافه شوند (نمونه: ' +
+            'sql/public-page-discount-plan-scope.sql).',
+        );
       }
     }
 
@@ -395,6 +510,7 @@ async function main() {
           if (summary.ok) {
             ok(`هیچ مشکل واقعی نمانده (${summary.total} بررسی).`);
           } else {
+            // اگر شکافی از قبل در حلقه هم دیده شده، دوباره چاپ نشود.
             preDeployFailed = true;
             bad(`${summary.problems.length} مورد واقعاً مشکل دارد:`);
             for (const row of summary.problems) {
@@ -427,6 +543,14 @@ async function main() {
       log(`  ${paint('red', `فایل‌های ناموفق: ${failures.length}`)}`);
       for (const f of failures) log(`     ${f.file}`);
     }
+    if (createdNow.size) {
+      log(`  ${paint('green', `جدول‌های تازه‌ساخته‌شده: ${createdNow.size}`)}`
+        + paint('dim', ` (${[...createdNow].join('، ')})`));
+    }
+    if (schemaGaps.size) {
+      log(`  ${paint('red', `شکاف واقعی اسکیما: ${schemaGaps.size}`)}`);
+      for (const gap of schemaGaps) log(`     ${paint('red', '✖')} ${gap}`);
+    }
     if (hints.length) {
       log('');
       log(`  ${paint('yellow', 'راهنما:')}`);
@@ -434,7 +558,8 @@ async function main() {
     }
     log('');
 
-    process.exitCode = failures.length || preDeployFailed ? 1 : 0;
+    process.exitCode =
+      failures.length || preDeployFailed || schemaGaps.size ? 1 : 0;
   } finally {
     await conn.end().catch(() => {});
   }

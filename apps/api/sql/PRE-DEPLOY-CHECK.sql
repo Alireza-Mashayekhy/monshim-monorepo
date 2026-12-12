@@ -41,6 +41,37 @@ FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
   AND COLUMN_NAME = 'applicable_plan_ids'
 
+-- بقیهٔ ستون‌های entity روی جدولِ ازقبل‌موجود: `CREATE TABLE IF NOT EXISTS`
+-- آن‌ها را نمی‌سازد و نبودشان همان ۵۰۳ است (این بار روی `expires_at`).
+-- رفع: `sql/public-page-discounts-legacy-columns.sql`
+UNION ALL
+SELECT 'public_page_discounts.expires_at (انقضای کد تخفیف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'expires_at'
+
+UNION ALL
+SELECT 'public_page_discounts.max_total_uses (سقف کل استفاده)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'max_total_uses'
+
+UNION ALL
+SELECT 'public_page_discounts.max_uses_per_user (سقف استفادهٔ هر کاربر)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'max_uses_per_user'
+
+UNION ALL
+SELECT 'public_page_discounts.used_count (شمارندهٔ مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'public_page_discounts'
+  AND COLUMN_NAME = 'used_count'
+
 UNION ALL
 SELECT 'discount_usages.purpose (کاربرد مصرف)',
        IF(COUNT(*) > 0, 'OK', 'MISSING')
@@ -183,6 +214,13 @@ SELECT 'barber_profile.slot_interval_minutes',
 FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'barber_profile'
   AND COLUMN_NAME = 'slot_interval_minutes'
+
+UNION ALL
+SELECT 'discount_usages.discount_amount (مبلغ تخفیف مصرف)',
+       IF(COUNT(*) > 0, 'OK', 'MISSING')
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'discount_usages'
+  AND COLUMN_NAME = 'discount_amount'
 
 UNION ALL
 SELECT 'bookings.deposit_token (لینک بیعانه)',

@@ -18,6 +18,7 @@ const lib = require('../../scripts/migration-lib');
 
 const {
   splitStatements,
+  stripComments,
   analyzeFile,
   planSteps,
   runFile,
@@ -96,6 +97,26 @@ describe('analyzeFile — دسته‌بندی واقعی فایل‌ها', () =>
       expect(report.requiresReplayTolerance).toBe(false);
       expect(report.destructive).toEqual([]);
     }
+  });
+
+  /*
+   * مهاجرت ستون `applicable_plan_ids` حالا گارد دارد: `ALTER` داخل رشتهٔ
+   * `PREPARE` انتخاب‌شده با `INFORMATION_SCHEMA` است. دلیلش باگ production
+   * بود — اجرای دوباره نباید خطا بدهد، حتی اگر ستون از قبل واقعاً باشد.
+   */
+  it('مهاجرت محدودهٔ پلن کد تخفیف guarded و غیرمخرب است', () => {
+    const report = analyzeFile(read('public-page-discount-plan-scope.sql'));
+    expect(report.guardedAlter).toBe(true);
+    expect(report.needsSession).toBe(true);
+    expect(report.requiresReplayTolerance).toBe(false);
+    expect(report.destructive).toEqual([]);
+    // سه شرط باید صریح باشند: جدول هست؟ ستون هست؟ ستون anchor هست؟
+    const sql = read('public-page-discount-plan-scope.sql');
+    expect(sql.match(/INFORMATION_SCHEMA\.COLUMNS/g)).toHaveLength(2);
+    expect(sql).toMatch(/ADD COLUMN applicable_plan_ids JSON NULL/);
+    // فقط کد اجرایی سنجیده می‌شود، نه متن توضیحات فارسی.
+    const code = stripComments(sql);
+    expect(code).not.toMatch(/DROP|TRUNCATE|DELETE\s+FROM/i);
   });
 
   it('فایل‌های ALTER ساده به تحمل تکرار نیاز دارند', () => {
