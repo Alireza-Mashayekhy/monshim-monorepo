@@ -361,7 +361,7 @@ export function SmsCampaignsDrawer({
       <DrawerContent className="max-h-[92dvh] flex flex-col">
         <DrawerHeader className="text-right pb-2">
           <DrawerTitle className="flex items-center gap-2 justify-start">
-            <MessageSquare size={18} className="text-primary-600" />
+            <MessageSquare size={18} className="text-primary" />
             مرکز پیامک باشگاه
           </DrawerTitle>
           <DrawerDescription>
@@ -520,7 +520,7 @@ function TabButton({
       data-testid={testId}
       className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all disabled:opacity-40 ${
         active
-          ? 'bg-white text-primary-700 shadow-sm ring-1 ring-black/5'
+          ? 'bg-white text-primary shadow-sm ring-1 ring-black/5'
           : 'text-gray-500 hover:text-gray-700'
       }`}
     >
@@ -661,7 +661,7 @@ function ComposeView({
           <h3 className="text-sm font-semibold text-gray-700">
             گیرندگان{' '}
             <span
-              className="text-primary-600"
+              className="text-primary"
               data-testid="selected-count"
             >
               ({selectedIds.size.toLocaleString('fa-IR')})
@@ -672,7 +672,7 @@ function ComposeView({
               type="checkbox"
               checked={allVisibleSelected}
               onChange={onToggleSelectAllVisible}
-              className="size-4 rounded border-gray-300 accent-primary-600"
+              className="size-4 rounded border-gray-300 accent-primary"
               data-testid="select-all-customers"
             />
             انتخاب همهٔ نمایش‌داده‌شده‌ها
@@ -691,7 +691,7 @@ function ComposeView({
         <div className="rounded-xl border border-primary/20 bg-primary-2/30 p-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
-              <Users size={13} className="text-primary-600" />
+              <Users size={13} className="text-primary" />
               انتخاب از گروه
             </span>
             {selectedIds.size > 0 && (
@@ -854,10 +854,10 @@ function ComposeView({
                   type="checkbox"
                   checked={selectedIds.has(customer.id)}
                   onChange={() => onToggleCustomer(customer.id)}
-                  className="size-4 rounded border-gray-300 accent-primary-600"
+                  className="size-4 rounded border-gray-300 accent-primary"
                   data-testid="customer-checkbox"
                 />
-                <span className="size-8 rounded-full bg-primary-50 text-primary-700 text-xs font-semibold flex items-center justify-center shrink-0">
+                <span className="size-8 rounded-full bg-primary-2 text-primary text-xs font-semibold flex items-center justify-center shrink-0">
                   {(customer.fullName || '?').trim().charAt(0)}
                 </span>
                 <span className="flex-1 min-w-0">
@@ -896,7 +896,7 @@ function ComposeView({
         {/* ریاضیِ سهمیه: پیامک متن × تعداد گیرنده = چیزی که کم می‌شود */}
         {segments > 0 && selectedIds.size > 0 && (
           <p
-            className="text-[11px] font-medium text-primary-700"
+            className="text-[11px] font-medium text-primary"
             data-testid="campaign-cost"
           >
             {segments.toLocaleString('fa-IR')} پیامک ×{' '}

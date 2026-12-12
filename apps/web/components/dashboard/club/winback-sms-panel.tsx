@@ -52,6 +52,8 @@ import {
   winbackMinDaysChanged,
 } from '@/services/features/sms-campaigns/winback-min-days';
 
+import { WinbackDateField } from './winback-date-field';
+
 const MAX_RECIPIENTS = 100;
 
 /**
@@ -121,8 +123,7 @@ export function WinbackSmsPanel() {
   const minDaysIsInvalid =
     minDaysInput !== null && !minDaysIsEmpty && parsedMinDays === null;
   const minDaysDirty = winbackMinDaysChanged(parsedMinDays, savedMinDays);
-  const effectiveMessage =
-    draftMessage ?? settings.data?.winbackMessage ?? '';
+  const effectiveMessage = draftMessage ?? settings.data?.winbackMessage ?? '';
 
   /*
    * انتخاب‌ها به‌صورت یک رشتهٔ پایدار (`a,b,c`) در state می‌مانند، نه
@@ -235,12 +236,12 @@ export function WinbackSmsPanel() {
           />
           <span className="flex-1">
             <span className="flex items-center gap-1.5 text-sm font-black text-gray-900">
-              <Sparkles size={16} className="text-primary-600" />
+              <Sparkles size={16} className="text-primary" />
               ترمیم خودکار ماهانه
             </span>
             <span className="mt-1 block text-xs leading-6 text-muted-foreground">
-              در روز انتخابی هر ماه، برای مشتریانی که مدت‌ها نیامده‌اند
-              به‌صورت خودکار پیامک می‌رود.
+              در روز انتخابی هر ماه، برای مشتریانی که مدت‌ها نیامده‌اند به‌صورت
+              خودکار پیامک می‌رود.
             </span>
           </span>
         </label>
@@ -335,7 +336,7 @@ export function WinbackSmsPanel() {
                 className={
                   active
                     ? 'rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground'
-                    : 'rounded-full border border-primary/30 bg-white px-2.5 py-1 text-[11px] font-medium text-primary-700 hover:bg-primary-2'
+                    : 'rounded-full border border-primary/30 bg-white px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary-2'
                 }
                 aria-pressed={active}
                 data-testid={`winback-min-days-preset-${days}`}
@@ -394,9 +395,9 @@ export function WinbackSmsPanel() {
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
-            <Users size={15} className="text-primary-600" />
+            <Users size={15} className="text-primary" />
             انتخاب مشتریان
-            <span className="text-primary-600" data-testid="winback-selected">
+            <span className="text-primary" data-testid="winback-selected">
               ({selectedIds.size.toLocaleString('fa-IR')})
             </span>
           </h3>
@@ -404,7 +405,7 @@ export function WinbackSmsPanel() {
             <button
               type="button"
               onClick={selectEligibleOnly}
-              className="text-xs font-medium text-primary-700 hover:underline"
+              className="text-xs font-medium text-primary hover:underline"
               data-testid="select-eligible"
             >
               انتخاب واجدها ({eligibleCount.toLocaleString('fa-IR')})
@@ -468,7 +469,7 @@ export function WinbackSmsPanel() {
                     type="checkbox"
                     checked={selected}
                     onChange={() => toggle(customer.id)}
-                    className="size-4 rounded border-gray-300 accent-primary-600"
+                    className="size-4 rounded border-gray-300 accent-primary"
                     data-testid="winback-customer-checkbox"
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -540,11 +541,16 @@ export function WinbackSmsPanel() {
       {/* ── تاریخ ارسال ── */}
       <section className="space-y-2">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
-          <CalendarClock size={15} className="text-primary-600" />
+          <CalendarClock size={15} className="text-primary" />
           چه روزی ارسال شود؟
         </h3>
 
         <div className="rounded-2xl border border-primary/25 bg-gradient-to-br from-primary-2 to-white p-3">
+          {/* میان‌برهای تاریخ. رنگِ حالتِ انتخاب‌شده از توکن‌های واقعیِ تم است
+              (`primary`/`primary-2`/`primary-3`)؛ نسخهٔ قبلی از
+              `primary-500`/`primary-600` استفاده می‌کرد که در تم وجود
+              ندارند و نتیجه‌اش متنِ سفید روی پس‌زمینهٔ روشن — یعنی همان
+              «روز انتخاب‌شده خوانا نیست» — بود. */}
           <div className="grid grid-cols-2 gap-2">
             {DATE_PRESETS.map(preset => {
               const iso = preset.build(todayIso);
@@ -554,17 +560,18 @@ export function WinbackSmsPanel() {
                   key={preset.id}
                   type="button"
                   onClick={() => setScheduledOn(iso)}
-                  className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition-all ${
+                  aria-pressed={active}
+                  className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40 ${
                     active
-                      ? 'border-primary-500 bg-primary-600 text-white shadow-sm'
-                      : 'border-gray-200 bg-white text-gray-600 hover:border-primary/50'
+                      ? 'border-primary bg-primary text-white shadow-md shadow-primary/25'
+                      : 'border-gray-200 bg-white text-gray-700 hover:border-primary/50 hover:bg-primary-3'
                   }`}
                   data-testid={`date-preset-${preset.id}`}
                 >
                   {preset.label}
                   <span
-                    className={`mt-0.5 block text-[10px] font-medium ${
-                      active ? 'text-white/80' : 'text-gray-400'
+                    className={`mt-0.5 block text-[11px] font-semibold ${
+                      active ? 'text-primary-2' : 'text-gray-500'
                     }`}
                   >
                     {formatPersianShort(iso)}
@@ -574,21 +581,17 @@ export function WinbackSmsPanel() {
             })}
           </div>
 
-          <label className="mt-2 flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2">
-            <span className="shrink-0 text-[11px] font-medium text-gray-500">
-              یا تاریخ دقیق:
+          <div className="mt-2.5">
+            <span className="mb-1.5 block text-[11px] font-medium text-gray-500">
+              یا تاریخ دقیق (شمسی):
             </span>
-            <input
-              type="date"
+            <WinbackDateField
               value={scheduledOn}
-              min={todayIso}
-              max={dateCeiling}
-              onChange={event => setScheduledOn(event.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-xs font-bold text-gray-900 outline-none"
-              aria-label="تاریخ ارسال پیامک ترمیم"
-              data-testid="winback-date"
+              onChange={setScheduledOn}
+              todayIso={todayIso}
+              maxIso={dateCeiling}
             />
-          </label>
+          </div>
 
           <p className="mt-2 flex items-center gap-1.5 text-[10.5px] leading-5 text-gray-500">
             <Sun size={11} className="shrink-0 text-amber-500" />
@@ -602,7 +605,7 @@ export function WinbackSmsPanel() {
       {/* ── متن ── */}
       <section className="space-y-2">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
-          <MessageSquare size={15} className="text-primary-600" />
+          <MessageSquare size={15} className="text-primary" />
           متن پیامک ترمیم
         </h3>
         <Textarea
@@ -622,12 +625,10 @@ export function WinbackSmsPanel() {
             <button
               key={p.key}
               type="button"
-              onClick={() =>
-                setDraftMessage(`${effectiveMessage}{{${p.key}}}`)
-              }
+              onClick={() => setDraftMessage(`${effectiveMessage}{{${p.key}}}`)}
               className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 p.used
-                  ? 'border-primary/40 bg-primary-2 text-primary-700'
+                  ? 'border-primary/40 bg-primary-2 text-primary'
                   : 'border-gray-200 text-gray-600 hover:border-primary/40 hover:bg-primary-2/50'
               }`}
             >
@@ -684,9 +685,9 @@ export function WinbackSmsPanel() {
       </Button>
 
       <p className="rounded-xl bg-gray-50 p-3 text-[11px] leading-6 text-gray-500">
-        مشتریانی که در بازهٔ انتخابی مراجعه کرده‌اند خودکار از فهرست حذف
-        می‌شوند تا پیامک بی‌مورد نرود. هر مشتری برای همان روز فقط یک‌بار
-        زمان‌بندی می‌شود، حتی اگر دوباره ثبت کنید.
+        مشتریانی که در بازهٔ انتخابی مراجعه کرده‌اند خودکار از فهرست حذف می‌شوند
+        تا پیامک بی‌مورد نرود. هر مشتری برای همان روز فقط یک‌بار زمان‌بندی
+        می‌شود، حتی اگر دوباره ثبت کنید.
       </p>
     </div>
   );

@@ -3,10 +3,12 @@ import { describe, it } from 'node:test';
 
 import {
   addDaysIso,
+  addJalaliMonths,
   DATE_PRESETS,
   formatPersianLong,
   formatPersianShort,
   isValidIsoDate,
+  isWithinSchedulingRange,
   maxScheduledIso,
   tehranTodayIso,
 } from './winback-date.ts';
@@ -130,5 +132,58 @@ describe('maxScheduledIso', () => {
     assert.ok(isValidIsoDate(max));
     assert.ok(max > today);
     assert.equal(max, '2027-01-21');
+  });
+});
+
+describe('isWithinSchedulingRange', () => {
+  const today = '2026-01-20';
+  const max = maxScheduledIso(today); // 2027-01-21
+
+  it('امروز مجاز است (ارسال همان روز)', () => {
+    assert.equal(isWithinSchedulingRange(today, today, max), true);
+  });
+
+  it('روزهای آینده تا سقف مجازند', () => {
+    assert.equal(
+      isWithinSchedulingRange(addDaysIso(today, 1), today, max),
+      true,
+    );
+    assert.equal(isWithinSchedulingRange(max, today, max), true);
+  });
+
+  it('دیروز و بعد از سقف مجاز نیستند', () => {
+    assert.equal(
+      isWithinSchedulingRange(addDaysIso(today, -1), today, max),
+      false,
+    );
+    assert.equal(
+      isWithinSchedulingRange(addDaysIso(max, 1), today, max),
+      false,
+    );
+  });
+
+  it('تاریخ نامعتبر مجاز نیست', () => {
+    assert.equal(isWithinSchedulingRange('2026-02-30', today, max), false);
+    assert.equal(isWithinSchedulingRange('', today, max), false);
+  });
+});
+
+describe('addJalaliMonths', () => {
+  it('داخل سال جابه‌جا می‌شود', () => {
+    assert.deepEqual(addJalaliMonths(1404, 5, 1), { jy: 1404, jm: 6 });
+    assert.deepEqual(addJalaliMonths(1404, 5, -1), { jy: 1404, jm: 4 });
+  });
+
+  it('از اسفند به فروردین سال بعد می‌رود', () => {
+    assert.deepEqual(addJalaliMonths(1404, 12, 1), { jy: 1405, jm: 1 });
+  });
+
+  it('از فروردین به اسفند سال قبل برمی‌گردد', () => {
+    assert.deepEqual(addJalaliMonths(1404, 1, -1), { jy: 1403, jm: 12 });
+  });
+
+  it('چند ماه دورتر هم درست است', () => {
+    assert.deepEqual(addJalaliMonths(1404, 11, 3), { jy: 1405, jm: 2 });
+    assert.deepEqual(addJalaliMonths(1404, 2, -13), { jy: 1403, jm: 1 });
   });
 });

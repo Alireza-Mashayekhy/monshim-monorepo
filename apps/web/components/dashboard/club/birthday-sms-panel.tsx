@@ -104,7 +104,7 @@ export function BirthdaySmsPanel() {
           />
           <span className="flex-1">
             <span className="flex items-center gap-1.5 text-sm font-black text-gray-900">
-              <Cake size={16} className="text-primary-600" />
+              <Cake size={16} className="text-primary" />
               پیامک تولد فعال باشد
             </span>
             <span className="mt-1 block text-xs leading-6 text-muted-foreground">
@@ -172,7 +172,7 @@ export function BirthdaySmsPanel() {
           <button
             type="button"
             onClick={() => setShowPlaceholderHelp(v => !v)}
-            className="text-xs font-medium text-primary-700 hover:underline"
+            className="text-xs font-medium text-primary hover:underline"
           >
             {showPlaceholderHelp ? 'بستن راهنما' : 'متغیرها چطور کار می‌کنند؟'}
           </button>
@@ -199,7 +199,7 @@ export function BirthdaySmsPanel() {
               onClick={() => insertPlaceholder(p.key)}
               className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                 p.used
-                  ? 'border-primary/40 bg-primary-2 text-primary-700'
+                  ? 'border-primary/40 bg-primary-2 text-primary'
                   : 'border-gray-200 text-gray-600 hover:border-primary/40 hover:bg-primary-2/50'
               }`}
               data-testid={`placeholder-${p.key}`}
@@ -253,7 +253,7 @@ export function BirthdaySmsPanel() {
       {/* ── فهرست متولدین امروز ── */}
       <section className="space-y-2">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
-          <CalendarClock size={15} className="text-primary-600" />
+          <CalendarClock size={15} className="text-primary" />
           متولدین امروز
         </h3>
 
