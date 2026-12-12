@@ -111,6 +111,17 @@ describe('analyzeFile — دسته‌بندی واقعی فایل‌ها', () =>
     expect(report.needsSession).toBe(true);
   });
 
+  it('hardening از RENAME COLUMN استفاده می‌کند تا نوع/پیش‌فرض ستون حفظ شود', () => {
+    const sql = read('club-schema-hardening.sql');
+    expect(sql).toContain(
+      'ALTER TABLE customer_groups RENAME COLUMN `isDefault` TO `is_default`',
+    );
+    expect(sql).toContain(
+      'ALTER TABLE club_sms_campaigns RENAME COLUMN `messageIds` TO `message_ids`',
+    );
+    expect(splitStatements(sql)).toHaveLength(16);
+  });
+
   it('فایل DROP COLUMN به‌عنوان مخرب علامت می‌خورد', () => {
     const report = analyzeFile(read('club-customers-full-name.sql'));
     expect(report.destructive).toContain('DROP COLUMN');
@@ -364,22 +375,36 @@ describe('summarizeCheck — تفکیک مشکل واقعی از طبیعی', ()
     expect(result.discovered.length).toBe(2);
   });
 
-  it('ستون قدیمی camelCase که «هست» → مشکل (باید rename شده باشد)', () => {
+  it('SQL و خلاصه‌ساز روی قرارداد status ستون‌های قدیمی هم‌نظرند', () => {
+    const checkSql = read('PRE-DEPLOY-CHECK.sql');
+    expect(
+      checkSql.match(/IF\(COUNT\(\*\) = 0, 'OK', 'LEGACY'\)/g),
+    ).toHaveLength(2);
+
     const result = summarizeCheck([
-      { requirement: 'customer_groups.isDefault (ستون قدیمی)', status: 'OK' },
+      {
+        requirement: 'customer_groups.isDefault (ستون قدیمی)',
+        status: 'LEGACY',
+      },
     ]);
     expect(result.ok).toBe(false);
     expect(result.problems[0].reason).toContain('rename');
   });
 
-  it('ستون قدیمی camelCase که «نیست» → سالم', () => {
+  it('ستون قدیمی camelCase که نیست (`OK` از SQL) → سالم', () => {
     const result = summarizeCheck([
       {
         requirement: 'club_sms_campaigns.messageIds (ستون قدیمی)',
-        status: 'MISSING',
+        status: 'OK',
       },
     ]);
     expect(result.ok).toBe(true);
+  });
+
+  it('نتیجهٔ خالی از PRE-DEPLOY-CHECK را fail-closed می‌کند', () => {
+    const result = summarizeCheck([]);
+    expect(result.ok).toBe(false);
+    expect(result.problems[0].status).toBe('NO_ROWS');
   });
 });
 

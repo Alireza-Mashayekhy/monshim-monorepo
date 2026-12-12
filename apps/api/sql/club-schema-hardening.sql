@@ -25,7 +25,7 @@ SET @club_group_column_sql = CASE
     WHERE TABLE_SCHEMA = DATABASE()
       AND TABLE_NAME = 'customer_groups'
       AND COLUMN_NAME = 'isDefault'
-  ) THEN 'ALTER TABLE customer_groups CHANGE COLUMN `isDefault` `is_default` TINYINT(1) NOT NULL DEFAULT 0'
+  ) THEN 'ALTER TABLE customer_groups RENAME COLUMN `isDefault` TO `is_default`'
   WHEN NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
@@ -77,7 +77,7 @@ SET @club_campaign_column_sql = CASE
     WHERE TABLE_SCHEMA = DATABASE()
       AND TABLE_NAME = 'club_sms_campaigns'
       AND COLUMN_NAME = 'messageIds'
-  ) THEN 'ALTER TABLE club_sms_campaigns CHANGE COLUMN `messageIds` `message_ids` JSON NULL'
+  ) THEN 'ALTER TABLE club_sms_campaigns RENAME COLUMN `messageIds` TO `message_ids`'
   WHEN NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()

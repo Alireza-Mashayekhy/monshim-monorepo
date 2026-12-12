@@ -61,11 +61,11 @@ tail -3 /var/backups/monshim-*.sql | tail -3      # باید «Dump completed» 
 mysql -u root -p <db> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```
 
-۵۰ ردیف برمی‌گرداند. هر ردیف یا `OK` است یا `MISSING`.
+ردیف‌هایی با وضعیت `OK`، `MISSING` یا `LEGACY` برمی‌گرداند.
 
-- **هیچ `MISSING` نبود** → بپرید به بخش ۴.
-- **`MISSING` داشت** → جدول «ستون ← فایل مسئول» در بخش ۳ را ببینید و فقط
-  همان فایل‌ها را اجرا کنید.
+- **هیچ `MISSING` یا `LEGACY` نبود** → بپرید به بخش ۴.
+- **`MISSING` یا `LEGACY` داشت** → جدول «ستون ← فایل مسئول» در بخش ۳ را
+  ببینید و فقط همان فایل‌ها را روی همین دیتابیس اجرا کنید.
 
 ---
 
@@ -351,16 +351,16 @@ mysql -u root -p <db> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 ```bash
 cd apps/api
 
-# ۱) ببین چه چیزی اجرا می‌شود (هیچ تغییری نمی‌دهد)
-node scripts/apply-migrations.js --dry-run
+# ۱) ببین چه چیزی اجرا می‌شود و مقصد درست است (هیچ تغییری نمی‌دهد)
+node scripts/apply-migrations.js --dry-run --expect-database monshim
 
 # ۲) ببین چه چیزی قبلاً اجرا شده (بدون اجرا)
-node scripts/apply-migrations.js --status
+node scripts/apply-migrations.js --status --expect-database monshim
 
 # ۳) بکاپ بگیر (جدول ۱ این سند)
 
-# ۴) اجرا
-node scripts/apply-migrations.js
+# ۴) اجرا؛ در پایان PRE-DEPLOY-CHECK باید clean باشد
+DATABASE_NAME=monshim node scripts/apply-migrations.js --expect-database monshim
 ```
 
 ### چه می‌کند
@@ -390,9 +390,11 @@ node scripts/apply-migrations.js
 | ------------------------- | --------------------------------- | --------------------------------------------------------------------- |
 | کلید یکتا / دادهٔ seed    | `user.national_code` (unique key) | 🟠 گارد فقط **ستون** می‌سازد، `UNIQUE KEY`/داده را نه — دستی لازم است |
 | ستونی که گارد بوت می‌سازد | `barber_profile.pending_changes`  | ✅ طبیعی — سرویس در بوت می‌سازدش                                      |
-| ستون **قدیمی** camelCase  | `customer_groups.isDefault`       | ✅ سالم — نباید باشد                                                  |
+| ستون **قدیمی** camelCase  | `customer_groups.isDefault`       | ❌ وضعیت `LEGACY` یعنی هنوز وجود دارد و باید repair شود؛ `OK` یعنی حذف شده |
 
-اسکریپت این سه را تفکیک می‌کند و فقط مورد اول را «مشکل» می‌شمارد.
+اسکریپت ستون‌های الزامیِ گاردشده را «طبیعی» می‌شمارد، اما `LEGACY`،
+هر `MISSING` واقعی و نتیجهٔ خالی/نامعتبر را مشکل می‌گیرد و با exit code غیرصفر
+تمام می‌شود.
 
 ### گزینه‌ها
 
@@ -402,6 +404,7 @@ node scripts/apply-migrations.js
 | `--status`      | بدون اجرا می‌گوید کدام فایل‌ها اعمال شده‌اند             |
 | `--from <file>` | از یک فایل مشخص شروع می‌کند (مثلاً بعد از خطای شبکه)     |
 | `--force`       | با وجود خطا ادامه می‌دهد — **خطرناک**                    |
+| `--expect-database <name>` | اگر `DATABASE_NAME` متفاوت باشد، پیش از هر تغییر متوقف می‌شود |
 
 ### پیکربندی
 
