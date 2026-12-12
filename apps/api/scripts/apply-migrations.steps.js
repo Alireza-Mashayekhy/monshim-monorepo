@@ -65,8 +65,18 @@ const STEPS = [
     file: 'public-page-discount-starts-at-migration.sql',
     requires: ['public_page_discounts'],
   },
-  // ⛔️ ستون applicable_plan_ids داخل public-page-discounts.sql هم هست؛ این
-  //    فایل فقط برای دیتابیسی لازم است که جدولش از قبل بدون آن ستون بوده.
+  /*
+   * ⛔️ ستون applicable_plan_ids داخل public-page-discounts.sql هم هست؛ این
+   *    فایل فقط برای دیتابیسی لازم است که جدولش از قبل بدون آن ستون بوده.
+   *
+   * ⚠️ باگ production: اجراکنندهٔ قبلی بعد از `public-page-discounts.sql`
+   *    ستون‌های *متن* `CREATE TABLE` را در cache می‌ریخت و فکر می‌کرد این
+   *    ستون هست، پس این گام را skip می‌کرد — در حالی که `CREATE TABLE IF
+   *    NOT EXISTS` روی جدول موجود هیچ ستونی اضافه نمی‌کند. نتیجه:
+   *      Unknown column 'PublicPageDiscount.applicable_plan_ids' → ۵۰۳
+   *    حالا `skipIfColumn` فقط از INFORMATION_SCHEMA خوانده می‌شود و
+   *    `public-page-discount-plan-scope.sql` هم خودش گارد دارد (idempotent).
+   */
   {
     file: 'public-page-discount-plan-scope.sql',
     requires: ['public_page_discounts'],
@@ -74,6 +84,16 @@ const STEPS = [
       table: 'public_page_discounts',
       column: 'applicable_plan_ids',
     },
+  },
+  /*
+   * بقیهٔ ستون‌های entity روی جدول‌های *قدیمی*: همین باگ برای ستون بعدی
+   * (`expires_at`، `purpose`، `payment_id`، …) هم تکرار می‌شد و همان ۵۰۳ را
+   * می‌داد. این فایل همه را با گارد `INFORMATION_SCHEMA` می‌پوشاند؛ افزودنی
+   * و idempotent است و هیچ داده‌ای را تغییر نمی‌دهد.
+   */
+  {
+    file: 'public-page-discounts-legacy-columns.sql',
+    requires: ['public_page_discounts'],
   },
 
   // ── گام ۵: باشگاه مشتریان — ترتیب اجباری به‌خاطر FOREIGN KEY

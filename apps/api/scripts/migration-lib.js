@@ -240,6 +240,250 @@ function analyzeFile(sql) {
   };
 }
 
+/* ───────────────── استخراج ستون‌های CREATE TABLE ───────────────── */
+
+/**
+ * نوع‌داده‌هایی که MySQL در ابتدای تعریف یک ستون می‌پذیرد. برای تشخیص
+ * «این خط تعریف ستون است یا کلید/ایندکس» استفاده می‌شود.
+ */
+const COLUMN_TYPE_PATTERN = /^(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|DECIMAL|NUMERIC|FLOAT|DOUBLE|BIT|BOOLEAN|BOOL|SERIAL|DATE|DATETIME|TIMESTAMP|TIME|YEAR|CHAR|VARCHAR|BINARY|VARBINARY|TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT|ENUM|SET|JSON|GEOMETRY|POINT|LINESTRING|POLYGON)\b/i;
+
+/** سرخط‌هایی که ستون نیستند (قید/کلید/ایندکس). */
+const NON_COLUMN_HEADS = new Set([
+  'primary', 'key', 'index', 'unique', 'constraint', 'foreign', 'fulltext',
+  'spatial', 'check', 'partition',
+]);
+
+/**
+ * بدنهٔ `CREATE TABLE (...)` را در سطح صفر (با احترام به پرانتز و رشته)
+ * به تعریف‌های جدا می‌شکند. `ENUM('a','b')` و `DEFAULT 'x,y'` نباید بشکنند.
+ */
+function splitTopLevel(body) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (quote) {
+      current += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current);
+  return parts;
+}
+
+/**
+ * نام ستون‌هایی که یک دستور `CREATE TABLE` **اعلام** می‌کند.
+ *
+ * ورودی باید **یک** دستور باشد (خروجی `analyzeFile(...).statements`)، نه
+ * کل فایل چنددستوری؛ برای فایل کامل از `extractCreatedTables` استفاده کنید.
+ *
+ * ⚠️ این فهرست «ستون‌هایی است که فایل می‌خواهد» — **نه** «ستون‌هایی که در
+ * دیتابیس هست». روی جدولی که از قبل وجود دارد، `CREATE TABLE IF NOT EXISTS`
+ * هیچ کاری نمی‌کند و این فهرست با واقعیت دیتابیس یکی نیست. ریشهٔ باگ ۵۰۳
+ * کد تخفیف همین بود: اسکریپت این فهرست را در `columnCache` می‌ریخت و بعد
+ * `skipIfColumn` فکر می‌کرد `applicable_plan_ids` هست.
+ */
+function extractColumnsFromCreateTable(text) {
+  const open = text.indexOf('(');
+  const close = text.lastIndexOf(')');
+  if (open === -1 || close <= open) return [];
+
+  const columns = [];
+  for (const part of splitTopLevel(text.slice(open + 1, close))) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const head = trimmed.match(/^`?(\w+)`?/);
+    if (!head) continue;
+    const name = head[1];
+    if (NON_COLUMN_HEADS.has(name.toLowerCase())) continue;
+
+    const rest = trimmed.slice(head[0].length).trim();
+    if (!rest) continue;
+    // تعریف ستون با نوع شروع می‌شود؛ اگر با قید شروع شود، ستون نیست.
+    if (!COLUMN_TYPE_PATTERN.test(rest)) continue;
+    columns.push(name);
+  }
+  return columns;
+}
+
+/**
+ * جدول‌هایی که یک فایل SQL با `CREATE TABLE` اعلام می‌کند و ستون‌های هرکدام.
+ *
+ * @param {string} sql
+ * @returns {{ table: string, columns: string[] }[]}
+ */
+function extractCreatedTables(sql) {
+  const tables = [];
+  for (const statement of analyzeFile(sql).statements) {
+    const match = statement.text.match(
+      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?/i,
+    );
+    if (!match) continue;
+    tables.push({
+      table: match[1],
+      columns: extractColumnsFromCreateTable(statement.text),
+    });
+  }
+  return tables;
+}
+
+/**
+ * ستون‌هایی که فایل اعلام کرده ولی **بعد از اجرا هم** در دیتابیس نیستند.
+ *
+ * این تابع قلب رفع باگ است: `CREATE TABLE IF NOT EXISTS` روی جدول موجود
+ * هیچ ستونی اضافه نمی‌کند، پس «اجرای موفق فایل» هرگز اثبات نمی‌کند که
+ * اسکیما کامل است. تنها اثبات، خواندن دوبارهٔ `INFORMATION_SCHEMA` است.
+ * اگر ستونی که فایل اعلام می‌کند نبود، اسکریپت باید هشدار بدهد (و ستون
+ * های لازم را از مسیر مهاجرت اختصاصی بخواهد) — نه اینکه ساکت بماند.
+ *
+ * @param {ReturnType<typeof extractCreatedTables>} declared
+ * @param {{hasTable:(t:string)=>boolean, hasColumn:(t:string,c:string)=>boolean}} probe
+ * @returns {{ table: string, columns: string[] }[]}
+ */
+function findMissingDeclaredColumns(declared, probe) {
+  const gaps = [];
+  for (const { table, columns } of declared) {
+    // جدول ناموجود → همهٔ ستون‌هایش «نیست»، ولی چون فایل خودش
+    // `CREATE TABLE` دارد این حالت بعد از اجرا نباید رخ دهد.
+    if (!probe.hasTable(table)) {
+      gaps.push({ table, columns: [...columns] });
+      continue;
+    }
+    const missing = columns.filter(column => !probe.hasColumn(table, column));
+    if (missing.length > 0) gaps.push({ table, columns: missing });
+  }
+  return gaps;
+}
+
+/**
+ * اعلان‌های چند فایل را بر اساس نام جدول یکی می‌کند (اجتماع ستون‌ها).
+ * اگر دو فایل یک جدول را با ستون‌های متفاوت اعلام کنند، اجتماعشان بررسی
+ * می‌شود تا ستونی که هیچ‌کدام نساخته‌اند از قلم نیفتد.
+ *
+ * @param {{ table: string, columns: string[] }[][]} groups
+ * @returns {{ table: string, columns: string[] }[]}
+ */
+function mergeDeclarations(groups) {
+  /** @type {Map<string, Set<string>>} */
+  const merged = new Map();
+  for (const group of groups) {
+    for (const { table, columns } of group) {
+      if (!merged.has(table)) merged.set(table, new Set());
+      for (const column of columns) merged.get(table).add(column);
+    }
+  }
+  return [...merged.entries()].map(([table, columns]) => ({
+    table,
+    columns: [...columns],
+  }));
+}
+
+/* ─────────────────── probe: وضعیت واقعی اسکیما ─────────────────── */
+
+/**
+ * `probe` واقعی برای تصمیم‌های skip.
+ *
+ * ## چرا ساخته شد (باگ production: `Unknown column 'applicable_plan_ids'`)
+ *
+ * نسخهٔ قبلی اسکریپت یک `columnCache` داشت و بعد از اجرای موفق هر فایل،
+ * نام ستون‌ها را از **متن** `CREATE TABLE` بیرون می‌کشید و در cache
+ * می‌نوشت — بدون توجه به اینکه `CREATE TABLE IF NOT EXISTS` روی جدولِ
+ * ازقبل‌موجود **هیچ تغییری نمی‌دهد**. نتیجه:
+ *
+ *   ۱. `public-page-discounts.sql` (که ستون `applicable_plan_ids` را در متن
+ *      CREATE دارد) روی دیتابیس production اجرا می‌شد؛ جدول از قبل بود، پس
+ *      MySQL هیچ ستونی اضافه نمی‌کرد.
+ *   ۲. اسکریپت همهٔ ستون‌های متن CREATE را «موجود» ثبت می‌کرد.
+ *   ۳. `public-page-discount-plan-scope.sql` با `skipIfColumn:
+ *      applicable_plan_ids` رد می‌شد — در حالی که ستون واقعاً نبود.
+ *   ۴. API روی `PublicPageDiscount` می‌شکست → ۵۰۳.
+ *
+ * حالا تصمیم‌ها فقط از `INFORMATION_SCHEMA` همان دیتابیس می‌آیند و بعد از
+ * هر تغییرِ DDL، وضعیت دوباره از دیتابیس خوانده می‌شود. متن SQL فقط برای
+ * **تأیید** استفاده می‌شود (اگر ستونی که فایل اعلام می‌کند بعد از اجرا هم
+ * نیست، هشدار داده می‌شود) — هرگز به‌عنوان واقعیت.
+ *
+ * @param {(sql: string) => Promise<any[]>} query اجرای کوئری، برگرداندن rows
+ * @returns {Promise<{
+ *   hasTable: (t: string) => boolean,
+ *   hasColumn: (t: string, c: string) => boolean,
+ *   refresh: () => Promise<void>,
+ *   tables: () => string[],
+ *   warnings: string[],
+ * }>}
+ */
+async function createSchemaProbe(query) {
+  const tables = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const columns = new Map();
+  const warnings = [];
+  let loaded = false;
+
+  const probe = {
+    hasTable(table) {
+      if (!loaded) throw new Error('schema probe پیش از refresh استفاده شد');
+      return tables.has(table);
+    },
+    hasColumn(table, column) {
+      if (!loaded) throw new Error('schema probe پیش از refresh استفاده شد');
+      return columns.get(table)?.has(column) === true;
+    },
+    tables() {
+      return [...tables];
+    },
+    warnings,
+    async refresh() {
+      try {
+        const tableRows = await query(
+          `SELECT TABLE_NAME AS t FROM INFORMATION_SCHEMA.TABLES
+           WHERE TABLE_SCHEMA = DATABASE()`,
+        );
+        const columnRows = await query(
+          `SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE()`,
+        );
+
+        tables.clear();
+        columns.clear();
+        for (const row of tableRows) tables.add(row.t);
+        for (const row of columnRows) {
+          if (!columns.has(row.t)) columns.set(row.t, new Set());
+          columns.get(row.t).add(row.c);
+        }
+        loaded = true;
+      } catch (error) {
+        // اگر خواندن اسکیما شکست خورد، وضعیت قبلی حفظ می‌شود؛ ولی تصمیم‌های
+        // بعدی ممکن است کهنه باشند — این را صریح گزارش می‌کنیم.
+        warnings.push(
+          `خواندن وضعیت واقعی اسکیما از INFORMATION_SCHEMA ناموفق بود: ${String(
+            error && error.message ? error.message : error,
+          )}`,
+        );
+      }
+    },
+  };
+
+  await probe.refresh();
+  return probe;
+}
+
 /* ─────────────────────── بررسی پیش‌نیازها ─────────────────────── */
 
 /**
@@ -443,6 +687,11 @@ module.exports = {
   stripComments,
   statementKind,
   analyzeFile,
+  extractColumnsFromCreateTable,
+  extractCreatedTables,
+  createSchemaProbe,
+  findMissingDeclaredColumns,
+  mergeDeclarations,
   planSteps,
   runFile,
   summarizeCheck,

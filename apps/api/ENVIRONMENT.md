@@ -188,8 +188,18 @@
   ```
 
   دستور دوم باید در پایان `PRE-DEPLOY-CHECK` را بدون مشکل تمام کند (exit code
-  غیرصفر یعنی هنوز چیزی ناقص است). سپس نسخهٔ جدید API را build/restart کنید.
-  در لاگ بوت باید `GlobalSchemaGuard: همهٔ ... جدول/entity کامل است` ببینید و
-  `/api/health/ready` باید `schema.status=ok`, `missingTables=0`,
-  `missingColumns=0` گزارش کند. اگر هنوز جدول/ستون کم است، `ENABLE_SCHEMA_MUTATIONS`
-  را بررسی کنید و با همان DB user برنامه مجوزهای `CREATE`/`ALTER` را تأیید کنید.
+  غیرصفر یعنی هنوز چیزی ناقص است).
+
+  > ⚠️ **تصمیم‌های skip از `INFORMATION_SCHEMA` می‌آیند، نه از متن `CREATE TABLE`.**
+  > `CREATE TABLE IF NOT EXISTS` روی جدول موجود هیچ ستونی اضافه نمی‌کند؛ نسخهٔ
+  > قبلی اسکریپت ستون‌های متن CREATE را «موجود» فرض می‌کرد و
+  > `sql/public-page-discount-plan-scope.sql` را رد می‌کرد. نتیجه در production:
+  > `Unknown column 'PublicPageDiscount.applicable_plan_ids'` و ۵۰۳ روی
+  > `GET /api/admin/public-page/discounts`. حالا اسکریپت بعد از هر فایل وضعیت
+  > واقعی را دوباره می‌خواند، در پایان هر ستون اعلام‌شده را روی دیتابیس تأیید
+  > می‌کند و هر ستونِ خواسته‌شده در `PRE-DEPLOY-CHECK` که واقعاً نیست، exit code
+  > را غیرصفر می‌کند. سپس نسخهٔ جدید API را build/restart کنید.
+  > در لاگ بوت باید `GlobalSchemaGuard: همهٔ ... جدول/entity کامل است` ببینید و
+  > `/api/health/ready` باید `schema.status=ok`, `missingTables=0`,
+  > `missingColumns=0` گزارش کند. اگر هنوز جدول/ستون کم است، `ENABLE_SCHEMA_MUTATIONS`
+  > را بررسی کنید و با همان DB user برنامه مجوزهای `CREATE`/`ALTER` را تأیید کنید.

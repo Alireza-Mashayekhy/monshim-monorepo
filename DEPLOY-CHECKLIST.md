@@ -69,6 +69,23 @@ mysql -u root -p <db_name> < apps/api/sql/PRE-DEPLOY-CHECK.sql
 > فرم) آن را در `WHERE` می‌گذارند. الان `SubscriptionPlan` هم تحت گارد
 > اسکیماست و ستون به‌صورت idempotent اضافه می‌شود (داده‌های پلن
 > دست‌نخورده می‌مانند).
+>
+> ⚠️ **و یک تله در اجراکنندهٔ مهاجرت (رفع شد):** `CREATE TABLE IF NOT EXISTS`
+> روی جدولی که از قبل وجود دارد هیچ ستونی اضافه نمی‌کند. اسکریپت قبلی بعد از
+> اجرای `public-page-discounts.sql` ستون‌های **متن** همان دستور را در یک cache
+> می‌ریخت و `public-page-discount-plan-scope.sql` را — تنها مسیر ساخت
+> `applicable_plan_ids` — skip می‌کرد. نتیجه در production:
+>
+> ```
+> QueryFailedError: Unknown column 'PublicPageDiscount.applicable_plan_ids' in 'field list'
+> GET /api/admin/public-page/discounts → 503
+> ```
+>
+> حالا اسکریپت بعد از هر فایل وضعیت واقعی را از `INFORMATION_SCHEMA` می‌خواند،
+> در پایان همهٔ ستون‌های اعلام‌شده را روی دیتابیس تأیید می‌کند و اگر ستونی که
+> `PRE-DEPLOY-CHECK` می‌خواهد واقعاً نباشد، با **exit code = ۱** تمام می‌شود.
+> `public-page-discount-plan-scope.sql` هم idempotent شده و روی نصب تازه/ستونِ
+> ازقبل‌موجود کاری نمی‌کند.
 
 > 🐞 **باگ واقعی که همین بررسی جلویش را می‌گیرد (۵۰۳ روی هر سه تب «مرکز
 > پیامک باشگاه»):** سه مشکل هم‌زمان بود: (۱) `club_customers` و

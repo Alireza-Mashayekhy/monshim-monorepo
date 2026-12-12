@@ -35,10 +35,9 @@
 > ستون‌های ناشناخته را rename نمی‌کند.
 >
 > ⚠️ `GlobalSchemaGuard` این‌ها را **پوشش نمی‌دهد** و همچنان دستی لازم است:
-> **دادهٔ seed** (استان/شهر، پلن‌ها، تنظیمات پیش‌فرض)، **کلید یکتا/ایندکسی که
+> **دادهٔ seed** (استان/شهر، پلن‌ها، تنظیمات پیش‌فرض) و **کلید یکتا/ایندکسی که
 > روی entity تعریف نشده** (مثل `uq_user_national_code` و `uq_barber_profile_slug`
-> — گارد ستونشان را می‌سازد ولی `UNIQUE KEY` را نه)، و فایل‌هایی که عمداً
-> دستی‌اند (`public-page-discount-plan-scope.sql`).
+> — گارد ستونشان را می‌سازد ولی `UNIQUE KEY` را نه).
 
 ---
 
@@ -123,12 +122,13 @@ user_subscriptions, cities, provinces
 
 ### گام ۵ — کد تخفیف و صفحهٔ اختصاصی
 
-| فایل                                           | نیاز                                                         | نکته                                                                                                                          |
-| ---------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `public-page.sql`                              | 🟢 خودکار (جدول/ستون‌ها) / 🟠 دستی (`UNIQUE KEY` روی `slug`) | `slug`، `online_paid_at`، جدول `barber_public_page_purchases` همه را `GlobalSchemaGuard` می‌سازد؛ فقط کلید یکتای `slug` را نه |
-| `public-page-discounts.sql`                    | 🟠 الزامی                                                    | کامل است (شامل `applicable_plan_ids` و `starts_at`)                                                                           |
-| `public-page-discount-starts-at-migration.sql` | 🟢 خودکار (guarded)                                          | فقط برای دیتابیس‌های قدیمی؛ اگر جدول تازه با فایل بالا ساخته شده، **لازم نیست**                                               |
-| `public-page-discount-plan-scope.sql`          | ⛔️ اجرا نکنید اگر تازه نصب است                               | ستون `applicable_plan_ids` داخل `public-page-discounts.sql` هم هست، پس اجرای این فایل `Duplicate column` می‌دهد               |
+| فایل                                           | نیاز                                                         | نکته                                                                                                                                                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public-page.sql`                              | 🟢 خودکار (جدول/ستون‌ها) / 🟠 دستی (`UNIQUE KEY` روی `slug`) | `slug`، `online_paid_at`، جدول `barber_public_page_purchases` همه را `GlobalSchemaGuard` می‌سازد؛ فقط کلید یکتای `slug` را نه                                                                           |
+| `public-page-discounts.sql`                    | 🟠 الزامی                                                    | کامل است (شامل `applicable_plan_ids` و `starts_at`)                                                                                                                                                     |
+| `public-page-discount-starts-at-migration.sql` | 🟢 خودکار (guarded)                                          | فقط برای دیتابیس‌های قدیمی؛ اگر جدول تازه با فایل بالا ساخته شده، **لازم نیست**                                                                                                                         |
+| `public-page-discount-plan-scope.sql`          | 🟢 خودکار (guarded)                                          | مهاجرت جدول قدیمی: اگر جدول از قبل هست ولی `applicable_plan_ids` ندارد، ستون را با همان تعریف entity (`JSON NULL`) اضافه می‌کند. idempotent — روی نصب تازه `SELECT 1` می‌زند                            |
+| `public-page-discounts-legacy-columns.sql`     | 🟢 خودکار (guarded)                                          | بقیهٔ ستون‌های entity روی جدول قدیمی: `applicable_to`، `max_total_uses`، `max_uses_per_user`، `used_count`، `expires_at`، `purpose`، `payment_id`، `discount_amount`. فقط افزودنی، بدون `DROP`/`UPDATE` |
 
 ### گام ۶ — باشگاه مشتریان (ترتیب **اجباری** است)
 
@@ -250,7 +250,7 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 این دسته‌بندی با **تجزیهٔ AST هر فایل** (sqlglot) استخراج شده، نه با grep.
 
-### ✅ بی‌خطر (یا فقط‌خواندنی) — ۱۰ فایل
+### ✅ بی‌خطر (یا فقط‌خواندنی) — ۱۲ فایل
 
 | فایل                                           | دلیل                                                                                          |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -258,16 +258,18 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 | `blog.sql`                                     | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
 | `club-customers.sql`                           | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
 | `club-sms-campaigns.sql`                       | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
-| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
+| `public-page-discounts.sql`                    | فقط `CREATE TABLE IF NOT EXISTS` (روی جدول موجود هیچ ستونی اضافه نمی‌کند)                     |
 | `sms-usage-ledger.sql`                         | فقط `CREATE TABLE IF NOT EXISTS`                                                              |
 | `public-page-discount-starts-at-migration.sql` | `ALTER` داخل `PREPARE` که رشته‌اش با `EXISTS(...)` انتخاب می‌شود                              |
+| `public-page-discount-plan-scope.sql`          | همان الگو: `ALTER ... ADD COLUMN applicable_plan_ids JSON NULL` اگر ستون نباشد (idempotent)   |
+| `public-page-discounts-legacy-columns.sql`     | ۸ × (جدول هست؟ ستون هست؟) → `SELECT 1` یا `ADD COLUMN` با همان تعریف entity (idempotent)      |
 | `club-automatic-sms.sql`                       | `CREATE TABLE IF NOT EXISTS` + دو `ADD CONSTRAINT FK` داخل گارد وجودی                         |
 | `club-schema-hardening.sql`                    | guarded `CHANGE`/`ADD`/`UPDATE`/`DROP` برای ستون‌های نام‌گذاری قدیمی؛ تکرار آن idempotent است |
 | `user-subscription-reserved.sql`               | `MODIFY` داخل `PREPARE` با بررسی `INFORMATION_SCHEMA` (روی ENUM غیرمنتظره عمداً fail می‌شود)  |
 
-> جمع: ۱ فقط‌خواندنی + ۵ فقط‌CREATE + ۴ مهاجرت گارددار = **۱۰ فایل**
+> جمع: ۱ فقط‌خواندنی + ۵ فقط‌CREATE + ۶ مهاجرت گارددار = **۱۲ فایل**
 >
-> دو نکته دربارهٔ دو ردیف آخر:
+> دو نکته دربارهٔ ردیف‌های گارددار:
 >
 > - `club-automatic-sms.sql` — `CREATE TABLE IF NOT EXISTS` است، ولی دو
 >   `ALTER ... ADD CONSTRAINT FOREIGN KEY` دارد که **داخل گارد** هستند
@@ -277,13 +279,13 @@ PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 >   `SELECT * FROM __unexpected_subscription_status_enum__` fail می‌شود تا
 >   داده‌ای بی‌صدا خراب نشود. این باگ نیست، محافظ است.
 
-### ⛔️ فقط یک‌بار — ۱۵ فایل
+### ⛔️ فقط یک‌بار — ۱۴ فایل
 
 `barber-contact-location.sql`، `barber-profile-updated-at.sql`،
 `barber-visibility.sql`، `booking-cancellation-refunds.sql`،
 `booking-manual-columns.sql`، `club-customers-birth-date.sql`،
 `club-customers-full-name.sql`،
-`deposit-link-and-slot-holds.sql`، `public-page-discount-plan-scope.sql`،
+`deposit-link-and-slot-holds.sql`،
 `public-page-expiry-reminder.sql`، `public-page-subscription.sql`،
 `public-page.sql`، `slot-interval-minutes.sql`، `user-national-code.sql`
 
@@ -382,14 +384,46 @@ DATABASE_NAME=monshim node scripts/apply-migrations.js --expect-database monshim
 ستون هرگز ساخته نمی‌شوند و گزارش «موفق» می‌شود. اسکریپت هر دستور را جدا
 می‌فرستد، پس بقیه ادامه می‌یابند.
 
+### منبع حقیقت: `INFORMATION_SCHEMA`، نه متن `CREATE TABLE`
+
+`CREATE TABLE IF NOT EXISTS` روی جدولی که از قبل وجود دارد **هیچ ستونی اضافه
+نمی‌کند**. پس «اجرای موفق» یک فایل CREATE هیچ اثباتی بر کامل‌بودن اسکیما نیست.
+
+اجراکنندهٔ قبلی بعد از هر فایل، ستون‌های متن `CREATE TABLE` را در یک cache
+می‌ریخت و تصمیم `skipIfColumn` را از آن می‌گرفت. نتیجه در production (تخفیف‌ها):
+
+```
+QueryFailedError: Unknown column 'PublicPageDiscount.applicable_plan_ids'
+→ HTTP 503 روی GET /api/admin/public-page/discounts
+```
+
+چون `public-page-discounts.sql` (که فقط CREATE دارد) روی جدول موجود هیچ
+تغییری نمی‌داد، ولی cache فکر می‌کرد ستون ساخته شده و
+`public-page-discount-plan-scope.sql` — تنها مسیر ساخت ستون — رد می‌شد.
+
+رفتار فعلی:
+
+| مرحله                                         | رفتار                                                                                                    |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| خواندن وضعیت                                  | ابتدای اجرا و **بعد از هر فایل** از `INFORMATION_SCHEMA` خوانده می‌شود (`createSchemaProbe().refresh()`) |
+| تصمیم skip                                    | فقط از وضعیت واقعی دیتابیس؛ متن `CREATE TABLE` هرگز «واقعیت» فرض نمی‌شود                                 |
+| تأیید بعد از اجرا                             | همهٔ ستون‌های اعلام‌شده یک‌بار دیگر روی دیتابیس سنجیده می‌شوند                                           |
+| ستون لازمِ PRE-DEPLOY-CHECK که نیست           | شکاف واقعی → خط در گزارش + **exit code = ۱**                                                             |
+| ستونی که فقط در CREATE است و گارد بوت می‌سازد | یادداشت (نه خطا)                                                                                         |
+
+تست رگرسیون این حالت در `src/scripts/migration-runner.spec.ts` است: جدول قدیمی
+
+- `CREATE TABLE IF NOT EXISTS` + نبود `applicable_plan_ids` → گام مهاجرت
+  **نباید** skip شود.
+
 ### تفکیک نتیجهٔ PRE-DEPLOY-CHECK
 
 `PRE-DEPLOY-CHECK` سه نوع ردیف دارد و همهٔ `MISSING`‌ها مشکل نیستند:
 
-| نوع                       | مثال                              | `MISSING` یعنی                                                        |
-| ------------------------- | --------------------------------- | --------------------------------------------------------------------- |
-| کلید یکتا / دادهٔ seed    | `user.national_code` (unique key) | 🟠 گارد فقط **ستون** می‌سازد، `UNIQUE KEY`/داده را نه — دستی لازم است |
-| ستونی که گارد بوت می‌سازد | `barber_profile.pending_changes`  | ✅ طبیعی — سرویس در بوت می‌سازدش                                      |
+| نوع                       | مثال                              | `MISSING` یعنی                                                             |
+| ------------------------- | --------------------------------- | -------------------------------------------------------------------------- |
+| کلید یکتا / دادهٔ seed    | `user.national_code` (unique key) | 🟠 گارد فقط **ستون** می‌سازد، `UNIQUE KEY`/داده را نه — دستی لازم است      |
+| ستونی که گارد بوت می‌سازد | `barber_profile.pending_changes`  | ✅ طبیعی — سرویس در بوت می‌سازدش                                           |
 | ستون **قدیمی** camelCase  | `customer_groups.isDefault`       | ❌ وضعیت `LEGACY` یعنی هنوز وجود دارد و باید repair شود؛ `OK` یعنی حذف شده |
 
 اسکریپت ستون‌های الزامیِ گاردشده را «طبیعی» می‌شمارد، اما `LEGACY`،
@@ -398,12 +432,12 @@ DATABASE_NAME=monshim node scripts/apply-migrations.js --expect-database monshim
 
 ### گزینه‌ها
 
-| گزینه           | کار                                                      |
-| --------------- | -------------------------------------------------------- |
-| `--dry-run`     | هیچ تغییری اعمال نمی‌شود؛ فقط می‌گوید چه چیزی اجرا می‌شد |
-| `--status`      | بدون اجرا می‌گوید کدام فایل‌ها اعمال شده‌اند             |
-| `--from <file>` | از یک فایل مشخص شروع می‌کند (مثلاً بعد از خطای شبکه)     |
-| `--force`       | با وجود خطا ادامه می‌دهد — **خطرناک**                    |
+| گزینه                      | کار                                                           |
+| -------------------------- | ------------------------------------------------------------- |
+| `--dry-run`                | هیچ تغییری اعمال نمی‌شود؛ فقط می‌گوید چه چیزی اجرا می‌شد      |
+| `--status`                 | بدون اجرا می‌گوید کدام فایل‌ها اعمال شده‌اند                  |
+| `--from <file>`            | از یک فایل مشخص شروع می‌کند (مثلاً بعد از خطای شبکه)          |
+| `--force`                  | با وجود خطا ادامه می‌دهد — **خطرناک**                         |
 | `--expect-database <name>` | اگر `DATABASE_NAME` متفاوت باشد، پیش از هر تغییر متوقف می‌شود |
 
 ### پیکربندی
