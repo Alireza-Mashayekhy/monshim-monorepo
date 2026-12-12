@@ -91,7 +91,8 @@ export function formatPersianLong(isoDate: string): string {
   const [year, month, day] = jalali.split('/').map(Number);
   const monthName = PERSIAN_MONTHS[month - 1];
   if (!monthName) return '—';
-  const weekday = PERSIAN_WEEKDAYS[new Date(`${isoDate}T00:00:00Z`).getUTCDay()];
+  const weekday =
+    PERSIAN_WEEKDAYS[new Date(`${isoDate}T00:00:00Z`).getUTCDay()];
   return `${weekday} ${faDigits(day)} ${monthName} ${faDigits(year)}`;
 }
 
@@ -107,7 +108,11 @@ export const DATE_PRESETS: {
 }[] = [
   { id: 'tomorrow', label: 'فردا', build: today => addDaysIso(today, 1) },
   { id: 'in-3-days', label: '۳ روز بعد', build: today => addDaysIso(today, 3) },
-  { id: 'in-1-week', label: 'یک هفته بعد', build: today => addDaysIso(today, 7) },
+  {
+    id: 'in-1-week',
+    label: 'یک هفته بعد',
+    build: today => addDaysIso(today, 7),
+  },
   {
     id: 'in-2-weeks',
     label: 'دو هفته بعد',
@@ -118,4 +123,37 @@ export const DATE_PRESETS: {
 /** سقف انتخاب تاریخ در تقویم (یک سال بعد) — هم‌راستا با اعتبارسنجی بک‌اند. */
 export function maxScheduledIso(todayIso: string): string {
   return addDaysIso(todayIso, 366);
+}
+
+/**
+ * آیا این روز داخل بازهٔ مجازِ ارسال است؟ (از امروز تهران تا سقف یک‌ساله)
+ *
+ * مقایسهٔ رشته‌ای امن است، چون هر دو طرف `YYYY-MM-DD` با صفرِ پیشوندی‌اند و
+ * ترتیب الفبایی همان ترتیب زمانی است. روزهای بیرونِ بازه در تقویم باید
+ * غیرفعال باشند، نه اینکه انتخاب شوند و بعد سرور رد کند.
+ */
+export function isWithinSchedulingRange(
+  isoDate: string,
+  todayIso: string,
+  maxIso: string,
+): boolean {
+  if (!isValidIsoDate(isoDate)) return false;
+  return isoDate >= todayIso && isoDate <= maxIso;
+}
+
+/**
+ * جابه‌جایی تقویم به ماه شمسی قبل/بعد (delta = ±۱ و بیشتر).
+ *
+ * چرا تابع جدا: اگر جابه‌جایی ماه را با `setMonth` روی تاریخ میلادی انجام
+ * می‌دادیم، در مرزهای ماه (مثلاً ۳۱ به ۳۰) تاریخ «غلت» می‌خورد و ماهِ
+ * نمایش‌داده‌شده با ماهی که کاربر انتظار دارد یکی نبود. اینجا فقط شمارهٔ
+ * ماه شمسی جابه‌جا می‌شود و همیشه در بازهٔ ۱..۱۲ می‌ماند.
+ */
+export function addJalaliMonths(
+  jy: number,
+  jm: number,
+  delta: number,
+): { jy: number; jm: number } {
+  const total = jy * 12 + (jm - 1) + delta;
+  return { jy: Math.floor(total / 12), jm: (total % 12) + 1 };
 }

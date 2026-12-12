@@ -65,7 +65,7 @@ export function GroupsDrawer({ open, onOpenChange }: GroupsDrawerProps) {
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle className="text-center flex items-center justify-center gap-2">
-            <Users size={18} className="text-primary-600" />
+            <Users size={18} className="text-primary" />
             مدیریت گروه‌ها
           </DrawerTitle>
           <DrawerDescription className="text-center text-sm">

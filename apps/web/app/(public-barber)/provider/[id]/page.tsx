@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   CalendarCheck,
   Camera,
-  Car,
   Clock,
   Images,
   MapPin,
@@ -28,11 +27,14 @@ import PortfolioGallery from '@/components/public-barber/portfolio-gallery';
 import ProfileViewTracker from '@/components/public-barber/profile-view-tracker';
 import { PublicReviewAction } from '@/components/public-barber/public-review-action';
 import PublicReviews from '@/components/public-barber/public-reviews';
+import RouteActionTile from '@/components/public-barber/route-action-tile';
 import ShareButton from '@/components/public-barber/share-button';
+import SnappRideButton from '@/components/public-barber/snapp-ride-button';
 import { getActivityTypeLabel } from '@/constants/activity-types';
 import {
   buildGoogleMapsDirectionsUrl,
   buildInstagramUrl,
+  buildSnappDestinationCopyText,
   buildSnappRideUrl,
   buildTelegramUrl,
   buildWhatsAppUrl,
@@ -147,9 +149,11 @@ function profileDescription(barber: PublicBarberProfile) {
       ? `نشانی: ${extraLocation}`
       : undefined;
 
-  const parts = [barber.bio?.trim(), addressLine, services ? `خدمات: ${services}` : undefined].filter(
-    Boolean,
-  );
+  const parts = [
+    barber.bio?.trim(),
+    addressLine,
+    services ? `خدمات: ${services}` : undefined,
+  ].filter(Boolean);
 
   return (
     parts.join(' ') || `مشاهده خدمات و اطلاعات ${barber.salonName} در منشیم.`
@@ -233,6 +237,11 @@ export default async function PublicBarberPage({ params }: BarberPageProps) {
     address: fullAddress,
   });
   const snappUrl = buildSnappRideUrl({
+    latitude: barber.latitude,
+    longitude: barber.longitude,
+  });
+  // همان مختصاتِ مقصد به شکل `lat,lng` که با لمس دکمهٔ اسنپ کپی می‌شود.
+  const snappDestination = buildSnappDestinationCopyText({
     latitude: barber.latitude,
     longitude: barber.longitude,
   });
@@ -744,29 +753,24 @@ export default async function PublicBarberPage({ params }: BarberPageProps) {
                 </p>
               )}
 
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              {/* دو کاشیِ بزرگ و هم‌ظاهر؛ عنوان کوتاه + زیرنویس، تا متن در
+                  عرض‌های باریک نشکند و دکمه‌ها کوچک به نظر نرسند. */}
+              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {googleMapsUrl && (
-                  <a
+                  <RouteActionTile
                     href={googleMapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-sm font-black text-white shadow-lg shadow-primary/15 transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
-                  >
-                    <Navigation size={17} />
-                    مسیریابی با گوگل‌مپ
-                  </a>
+                    tone="primary"
+                    icon={<Navigation size={20} />}
+                    title="مسیریابی با گوگل‌مپ"
+                    subtitle="نمایش مسیر تا سالن روی نقشه"
+                  />
                 )}
 
                 {snappUrl && (
-                  <a
+                  <SnappRideButton
                     href={snappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-primary/15 bg-primary-3 px-4 text-sm font-black text-gray-900 transition hover:border-primary/40 hover:bg-primary-2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
-                  >
-                    <Car size={17} className="text-primary" />
-                    درخواست و مسیریابی با اسنپ
-                  </a>
+                    destination={snappDestination}
+                  />
                 )}
               </div>
             </section>

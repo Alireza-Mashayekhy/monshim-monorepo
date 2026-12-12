@@ -83,15 +83,56 @@ export function buildGoogleMapsDirectionsUrl(input: {
 }
 
 /**
- * لینک درخواست و مسیریابی با اسنپ — فقط وقتی موقعیت ثبت شده باشد
- * (بدون مختصات، اسنپ نمی‌داند مقصد کجاست).
+ * لینک «درخواست سفر با اسنپ» به مقصدِ ثبت‌شدهٔ سالن — فقط وقتی موقعیت ثبت
+ * شده باشد (بدون مختصات، اسنپ نمی‌داند مقصد کجاست).
+ *
+ * چرا این شکل؟
+ *   • `pre-ride` همان مسیری است که اسنپ خودش در دکمهٔ «وب‌اپلیکیشن» به کار
+ *     می‌برد و روی موبایل با App Link اپلیکیشن را باز می‌کند؛ تغییرش به هر
+ *     مسیر حدسی دیگر یعنی ریسکِ «اصلاً اپ باز نشود».
+ *   • فرم سفرِ اسنپ در وب از پارامتر JSON به نام `rideForm` خوانده می‌شود
+ *     (همین پارامتر در لینک‌های پیشنهاددهندهٔ خودِ اسنپ دیده می‌شود)، پس
+ *     مختصات مقصد را داخل آن می‌فرستیم تا در صورت پشتیبانی، مقصد خودکار
+ *     انتخاب شود.
+ *   • `dest_lat`/`dest_lng` فقط برای سازگاری با لینک‌های قدیمی‌تر باقی
+ *     مانده‌اند؛ اسنپ آن‌ها را نادیده می‌گیرد.
+ *
+ * محدودیت شناخته‌شده: اسنپ سند رسمیِ Deep Link برای «مبدأ/مقصد» منتشر
+ * نکرده و این پارامترها در نسخهٔ اپلیکیشن همیشه اعمال نمی‌شوند. به همین
+ * دلیل دکمهٔ صفحه مقصد را هم روی کلیپ‌بورد کپی می‌کند
+ * (`buildSnappDestinationCopyText`) تا کاربر بدون تایپِ آدرس، مقصد را در
+ * کادر مقصد اسنپ پیست کند. مبدأ را اسنپ خودش از GPS می‌گیرد.
  */
 export function buildSnappRideUrl({
   latitude,
   longitude,
 }: CoordinatesInput): string {
   if (!hasCoordinates({ latitude, longitude })) return '';
-  return `https://app.snapp.taxi/pre-ride?dest_lat=${latitude}&dest_lng=${longitude}`;
+  const rideForm = JSON.stringify({
+    points: [{ lat: String(latitude), lng: String(longitude) }],
+  });
+  const params = new URLSearchParams({
+    rideForm,
+    dest_lat: String(latitude),
+    dest_lng: String(longitude),
+  });
+  return `https://app.snapp.taxi/pre-ride?${params.toString()}`;
+}
+
+/**
+ * متنی که با لمس دکمهٔ اسنپ روی کلیپ‌بورد کپی می‌شود.
+ *
+ * فقط مختصاتِ خالصِ `lat,lng` (با ارقام انگلیسی و بدون هیچ متن اضافه) —
+ * چون کادر جست‌وجوی اسنپ این قالب را به‌عنوان نقطهٔ نقشه می‌شناسد و متن
+ * فارسیِ چسبیده به آن جست‌وجو را خراب می‌کند. بدون مختصات → رشتهٔ خالی
+ * (چیزی برای کپی نیست).
+ */
+export function buildSnappDestinationCopyText({
+  latitude,
+  longitude,
+}: CoordinatesInput): string {
+  if (!hasCoordinates({ latitude, longitude })) return '';
+  return `${latitude},${longitude}`;
 }
 
 /**

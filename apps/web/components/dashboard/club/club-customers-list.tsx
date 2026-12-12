@@ -85,8 +85,8 @@ export function ClubCustomersList({
   if (!customers || customers.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center text-center py-12">
-        <div className="size-14 rounded-full bg-primary-50 flex items-center justify-center mb-3">
-          <Users size={26} className="text-primary-600" />
+        <div className="size-14 rounded-full bg-primary-2 flex items-center justify-center mb-3">
+          <Users size={26} className="text-primary" />
         </div>
         <p className="font-bold text-gray-700 text-sm">
           {filtered
@@ -123,7 +123,7 @@ export function ClubCustomersList({
               <TableRow key={customer.id}>
                 <TableCell>
                   <div className="flex items-center gap-2">
-                    <div className="size-8 rounded-full bg-primary-50 text-primary-600 flex items-center justify-center">
+                    <div className="size-8 rounded-full bg-primary-2 text-primary flex items-center justify-center">
                       <UserRound size={15} />
                     </div>
                     <span className="font-medium">{customer.fullName}</span>
