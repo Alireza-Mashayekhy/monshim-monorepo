@@ -172,7 +172,7 @@ describe('AuthService.registerBarber — پیامک «پروفایل در حال
     ).not.toHaveBeenCalled();
   });
 
-  it('در صورت اعطای تازهٔ دورهٔ رایگان، پیامک فعال‌شدن برای آرایشگر ارسال می‌شود', async () => {
+  it('پس از ثبت‌نام موفق، پیامک خوش‌آمد (متن ثابت، بدون قالب) با شماره آرایشگر ارسال می‌شود', async () => {
     const { service, response, bookingSmsService } = buildHarness();
 
     await service.registerBarber(dto, response);
@@ -181,11 +181,10 @@ describe('AuthService.registerBarber — پیامک «پروفایل در حال
     expect(
       bookingSmsService.sendPublicPageFreeTrialToBarber,
     ).toHaveBeenCalledTimes(1);
+    // متن پیامک داخل سرویس پیامک ثابت است؛ فقط شماره گیرنده لازم است
     expect(
       bookingSmsService.sendPublicPageFreeTrialToBarber,
-    ).toHaveBeenCalledWith('09121234567', {
-      barberName: dto.fullName,
-    });
+    ).toHaveBeenCalledWith('09121234567');
   });
 
   it('اگر دورهٔ رایگان تازه اعطا نشده باشد (کاربر تکراری)، پیامک رایگان ارسال نمی‌شود', async () => {
