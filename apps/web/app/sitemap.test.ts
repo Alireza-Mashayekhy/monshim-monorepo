@@ -18,8 +18,18 @@ import sitemap from './sitemap';
  */
 
 const DIRECTORY = [
-  { id: 7, slug: 'roya', updatedAt: '2026-10-22T10:00:00.000Z', quality: { bioLength: 200, portfolioCount: 4 } },
-  { id: 9, slug: 'omidftmii', updatedAt: '2026-10-24T10:00:00.000Z', quality: { bioLength: 200, portfolioCount: 2 } },
+  {
+    id: 7,
+    slug: 'roya',
+    updatedAt: '2026-10-22T10:00:00.000Z',
+    quality: { bioLength: 200, portfolioCount: 4 },
+  },
+  {
+    id: 9,
+    slug: 'omidftmii',
+    updatedAt: '2026-10-24T10:00:00.000Z',
+    quality: { bioLength: 200, portfolioCount: 2 },
+  },
 ];
 
 const ARTICLES = [
@@ -30,20 +40,29 @@ const originalFetch = globalThis.fetch;
 const originalApiUrl = process.env.API_URL;
 const originalGate = process.env.PROFILE_QUALITY_GATE;
 
-function stubFetch(routes: { directory?: unknown; blog?: unknown }) {
+function stubFetch(routes: {
+  directory?: unknown;
+  blog?: unknown;
+  locations?: unknown;
+}) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    const body = url.includes('/public-page/directory')
-      ? routes.directory ?? []
-      : url.includes('/blog/sitemap')
-        ? routes.blog ?? []
-        : null;
+    const body = url.includes('/public-page/directory/locations')
+      ? (routes.locations ?? [])
+      : url.includes('/public-page/directory')
+        ? (routes.directory ?? [])
+        : url.includes('/blog/sitemap')
+          ? (routes.blog ?? [])
+          : null;
 
     if (body === null) return new Response('not found', { status: 404 });
-    return new Response(JSON.stringify({ status: 200, message: 'success', data: body }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({ status: 200, message: 'success', data: body }),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      },
+    );
   }) as typeof fetch;
 }
 
@@ -109,7 +128,9 @@ test('پروفایل‌ها با اسلاگ و lastmod می‌آیند، نه ب
   stubFetch({ directory: DIRECTORY, blog: ARTICLES });
   const entries = await sitemap();
 
-  const roya = entries.find(entry => entry.url === `${siteConfig.url}/provider/roya`);
+  const roya = entries.find(
+    entry => entry.url === `${siteConfig.url}/provider/roya`,
+  );
   assert.ok(roya, 'پروفایل roya در sitemap نیست');
   assert.equal(
     new Date(String(roya?.lastModified)).toISOString(),
@@ -174,7 +195,27 @@ test('هیچ URLتکراری در خروجی sitemap نیست (حتی اگر API
     1,
   );
   assert.equal(
-    urls.filter(url => url === `${siteConfig.url}/blog/beauty-salon-advertising`)
+    urls.filter(
+      url => url === `${siteConfig.url}/blog/beauty-salon-advertising`,
+    ).length,
+    1,
+  );
+});
+
+test('مناطق دارای سالن فعال با آدرس مستقل و بدون تکرار در نقشه هستند', async () => {
+  const province = { name: 'تهران', slug: 'tehran' };
+  const city = { name: 'تهران', slug: 'tehran-city' };
+  stubFetch({
+    locations: [
+      { province, city: null },
+      { province, city },
+      { province, city },
+    ],
+  });
+  const urls = (await sitemap()).map(entry => entry.url);
+  assert.ok(urls.includes(`${siteConfig.url}/providers/tehran`));
+  assert.equal(
+    urls.filter(url => url === `${siteConfig.url}/providers/tehran/tehran-city`)
       .length,
     1,
   );

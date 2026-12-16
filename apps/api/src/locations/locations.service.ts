@@ -17,6 +17,28 @@ export class LocationsService {
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
 
+  async findCatalog() {
+    const key = 'locations_catalog';
+    const cached = await this.cacheManager.get<{
+      provinces: Province[];
+      cities: City[];
+    }>(key);
+    if (cached) return cached;
+    const [provinces, cities] = await Promise.all([
+      this.provinceRepo.find({
+        select: { id: true, name: true, slug: true },
+        order: { name: 'ASC' },
+      }),
+      this.cityRepo.find({
+        select: { id: true, name: true, slug: true, provinceId: true },
+        order: { name: 'ASC' },
+      }),
+    ]);
+    const catalog = { provinces, cities };
+    await this.cacheManager.set(key, catalog, 86400);
+    return catalog;
+  }
+
   // دریافت همه استان‌ها
   async findAllProvinces(): Promise<Province[]> {
     const cacheKey = 'provinces_all';

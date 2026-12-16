@@ -1,6 +1,8 @@
 import type { MetadataRoute } from 'next';
 
 import { shouldIndexProfile } from '@/lib/profile-quality';
+import { locationPath } from '@/lib/provider-location-path';
+import type { DirectoryLocation } from '@/lib/provider-locations';
 import { fetchPublicApi } from '@/lib/public-api';
 import { siteConfig } from '@/lib/site-config';
 import type { PublicPageDirectoryEntry } from '@/services/features/public-page/types';
@@ -61,6 +63,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...(entry.updatedAt ? { lastModified: new Date(entry.updatedAt) } : {}),
     }));
 
+  const directoryLocations = await fetchPublicApi<DirectoryLocation[]>(
+    '/public-page/directory/locations',
+  );
+  const locationEntries = (directoryLocations ?? [])
+    .filter(location => location.province?.slug)
+    .map(location => ({
+      url: `${siteConfig.url}${locationPath(location.province.slug, location.city?.slug)}`,
+    }));
+
   const blogArticles =
     await fetchPublicApi<{ slug: string; updatedAt: string }[]>(
       '/blog/sitemap',
@@ -76,7 +87,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // دلیل تکراری برگرداند (باگ/کش ناسازگار)، sitemap نباید همان URL را دوبار
   // اعلام کند. اولین occurrence می‌ماند تا ترتیب خروجی پایدار بماند.
   const seenUrls = new Set<string>();
-  return [...staticEntries, ...barberEntries, ...blogEntries].filter(entry => {
+  return [
+    ...staticEntries,
+    ...barberEntries,
+    ...locationEntries,
+    ...blogEntries,
+  ].filter(entry => {
     if (seenUrls.has(entry.url)) return false;
     seenUrls.add(entry.url);
     return true;
