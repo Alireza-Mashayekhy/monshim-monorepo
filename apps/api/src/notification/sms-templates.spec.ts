@@ -3,6 +3,7 @@ import {
   SMS_PARAM_MAX_LENGTH,
 } from '../common/constants/constants';
 import {
+  BARBER_REGISTER_WELCOME_MESSAGE,
   barberProfileApprovedParams,
   barberProfileSubmittedParams,
   bookingParams,
@@ -12,7 +13,6 @@ import {
   depositPaidCustomerParams,
   PUBLIC_PAGE_EXPIRING_REMINDER_DAYS,
   publicPageExpiringReminderParams,
-  publicPageFreeTrialParams,
   SMS_TEMPLATES,
   withdrawalPaidParams,
 } from './sms-templates';
@@ -163,24 +163,21 @@ describe('sms-templates', () => {
     expectAllParamsWithinLimit(parameters);
   });
 
-  it('پارامتر NAME پیامک «فعال‌شدن دورهٔ رایگان پروفایل اختصاصی» (415808) را می‌سازد', () => {
-    expect(SMS_TEMPLATES.PUBLIC_PAGE_FREE_TRIAL).toBe(415808);
-
-    expect(publicPageFreeTrialParams({ barberName: 'علی رضایی' })).toEqual([
-      { name: 'NAME', value: 'علی رضایی' },
-    ]);
-
-    // نام خالی → مقدار پیش‌فرض تا قالب خالی نماند
-    expect(publicPageFreeTrialParams({})).toEqual([
-      { name: 'NAME', value: 'آرایشگر' },
-    ]);
-
-    // نام طولانی تا سقف ۲۵ کاراکتر SMS.ir کوتاه می‌شود
-    const clipped = publicPageFreeTrialParams({
-      barberName: 'سید محمدحسین طباطبایی بزرگمهر تهرانی',
-    });
-    expectAllParamsWithinLimit(clipped);
-    expect(clipped[0].value).toHaveLength(MAX);
+  it('پیامک خوش‌آمد ثبت‌نام آرایشگر متن ثابت و بدون قالب/پارامتر است', () => {
+    // این پیامک با `sendBulk` (مسیر کمپین‌ها) ارسال می‌شود، نه قالب؛
+    // قبلاً قالب ۴۱۵۸۰۸ بود که حذف شد.
+    expect(SMS_TEMPLATES).not.toHaveProperty('PUBLIC_PAGE_FREE_TRIAL');
+    expect(BARBER_REGISTER_WELCOME_MESSAGE).toContain(
+      '🎉 ثبت‌نام شما با موفقیت انجام شد!',
+    );
+    expect(BARBER_REGISTER_WELCOME_MESSAGE).toContain(
+      '۵۰ پیامک رایگان برای ارسال پیامک رزرو و یادآوری به مشتریان',
+    );
+    expect(BARBER_REGISTER_WELCOME_MESSAGE).toContain(
+      'یک ماه اشتراک رایگان صفحه اختصاصی',
+    );
+    expect(BARBER_REGISTER_WELCOME_MESSAGE).toContain('منشیم');
+    expect(BARBER_REGISTER_WELCOME_MESSAGE.trim()).not.toBe('');
   });
 
   it('پارامترهای پیامک پرداخت موفق بیعانه به مشتری (634504) را با ترتیب قالب می‌سازد', () => {

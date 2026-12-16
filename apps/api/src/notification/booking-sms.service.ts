@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { SmsIrService } from 'src/common/services/sms-ir.service';
 
 import {
+  BARBER_REGISTER_WELCOME_MESSAGE,
   barberCanceledParams,
   barberNewBookingParams,
   BarberParams,
@@ -20,7 +21,6 @@ import {
   DepositPaidCustomerParams,
   depositPaidCustomerParams,
   publicPageExpiringReminderParams,
-  publicPageFreeTrialParams,
   SMS_TEMPLATES,
   WithdrawalPaidParams,
   withdrawalPaidParams,
@@ -221,27 +221,24 @@ export class BookingSmsService {
   }
 
   /**
-   * 🎁 فعال‌شدن دورهٔ رایگان یک‌ماههٔ «پروفایل اختصاصی» — پیامک به آرایشگر.
+   * 🎁 پیامک خوش‌آمد «ثبت‌نام موفق + هدیه‌ها» برای آرایشگر.
    *
-   * فقط پس از ثبت‌نام موفق و اعطای دورهٔ رایگان **پروفایل اختصاصی** (صفحهٔ
-   * عمومی آرایشگاه) از مسیر ثبت‌نام آرایشگر صدا زده می‌شود. قالب ۴۱۵۸۰۸
-   * (#NAME#). شناسهٔ قالب از `SMS_IR_TEMPLATE_PUBLIC_PAGE_TRIAL` خوانده
-   * می‌شود و اگر تنظیم نشده باشد مقدار پیش‌فرض
-   * `SMS_TEMPLATES.PUBLIC_PAGE_FREE_TRIAL` استفاده می‌شود.
+   * فقط پس از ثبت‌نام موفق و اعطای دورهٔ رایگان **پروفایل اختصاصی**
+   * (صفحهٔ عمومی آرایشگاه) از مسیر ثبت‌نام آرایشگر صدا زده می‌شود.
+   *
+   * ⚙️ برخلاف بقیهٔ پیامک‌های این سرویس، این پیامک با **قالب** (مثل
+   * قالب قدیمی ۴۱۵۸۰۸) ارسال نمی‌شود؛ متن ثابت
+   * `BARBER_REGISTER_WELCOME_MESSAGE` از طریق `SmsIrService.sendBulk`
+   * می‌رود — همان APIارسال گروهی که کمپین‌های باشگاه مشتریان با آن
+   * ارسال می‌شوند. بنابراین نه پارامتری لازم دارد و نه تنظیم شناسهٔ
+   * قالب. مثل بقیهٔ پیامک‌های این سرویس، خطا فقط لاگ می‌شود و
+   * ثبت‌نام را نمی‌شکند.
    */
-  async sendPublicPageFreeTrialToBarber(
-    barberPhone: string,
-    params: { barberName?: string },
-  ): Promise<void> {
-    const templateId =
-      this.configService.get<number>('SMS_IR_TEMPLATE_PUBLIC_PAGE_TRIAL') ||
-      SMS_TEMPLATES.PUBLIC_PAGE_FREE_TRIAL;
-
-    await this.safeSend(
+  async sendPublicPageFreeTrialToBarber(barberPhone: string): Promise<void> {
+    await this.safeSendBulk(
       barberPhone,
-      templateId,
-      publicPageFreeTrialParams(params),
-      'فعال‌شدن دورهٔ رایگان پروفایل اختصاصی به آرایشگر',
+      BARBER_REGISTER_WELCOME_MESSAGE,
+      'خوش‌آمد ثبت‌نام آرایشگر (هدیه ثبت‌نام)',
     );
   }
 
@@ -304,6 +301,49 @@ export class BookingSmsService {
       }
 
       return Boolean(result);
+    } catch (error: any) {
+      this.logger.error(
+        `خطا در ارسال ${label} به ${mobile}: ${error?.message ?? String(error)}`,
+      );
+
+      return false;
+    }
+  }
+
+  /**
+   * ارسال امن با مسیر «ارسال گروهی» (bulk) — همان API کمپین‌ها.
+   *
+   * برای پیامک‌های **متن ثابت بدون قالب** (مثل خوش‌آمدگویی ثبت‌نام)
+   * استفاده می‌شود؛ `sendBulk` برخلاف `sendTemplate` وقتی API Key یا
+   * شمارهٔ خط تنظیم نشده باشد خطا می‌دهد که همین‌جا مثل بقیهٔ پیامک‌های
+   * این سرویس فقط لاگ می‌شود.
+   *
+   * خروجی `true` یعنی ارسال واقعاً موفق بوده است؛ `false` یعنی شمارهٔ
+   * گیرنده خالی بود یا خطا رخ داد. سهمیهٔ پیامک آرایشگر کسر نمی‌شود
+   * (پیامک سیستمی/هدیه است، نه ارسال از اعتبار او).
+   */
+  private async safeSendBulk(
+    mobile: string,
+    messageText: string,
+    label: string,
+  ): Promise<boolean> {
+    if (!mobile) {
+      this.logger.warn(`${label}: شماره گیرنده خالی است`);
+
+      return false;
+    }
+
+    try {
+      const result = await this.smsIrService.sendBulk({
+        messageText,
+        mobiles: [mobile],
+      });
+
+      this.logger.log(
+        `${label} ارسال شد (packId=${result.packId}) به ${mobile}`,
+      );
+
+      return true;
     } catch (error: any) {
       this.logger.error(
         `خطا در ارسال ${label} به ${mobile}: ${error?.message ?? String(error)}`,

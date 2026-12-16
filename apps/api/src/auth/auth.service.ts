@@ -377,7 +377,8 @@ export class AuthService {
     // شکست نخورد یا unhandled rejection ایجاد نکند.
     this.sendProfileSubmittedSms(user);
 
-    // ۵.۳. پیامک اطلاع‌رسانی فعال‌شدن دورهٔ رایگان پروفایل اختصاصی.
+    // ۵.۳. پیامک خوش‌آمد «ثبت‌نام موفق + هدیه‌ها» (متن ثابت، بدون قالب —
+    // ارسال با API گروهی `sendBulk` مثل کمپین‌ها).
     // هم مثل بالا fire-and-forget است: خطای پیامک نه ثبت‌نام را می‌شکند و
     // نه فعال‌سازی اشتراک را. فقط در صورت اعطای *تازه* دورهٔ رایگان ارسال
     // می‌شود و با `claimFreeTrialSms` از تکرار آن جلوگیری می‌کند.
@@ -573,12 +574,13 @@ export class AuthService {
   }
 
   /**
-   * پیامک «پروفایل اختصاصی شما به مدت یک ماه رایگان فعال شد» — fire-and-forget.
+   * پیامک خوش‌آمد «ثبت‌نام موفق + هدیه‌ها» — fire-and-forget.
    *
-   * `claimFreeTrialSms` یک claim اتمیک انجام می‌دهد: اگر همین اشتراک قبلاً
-   * پیامک داشته باشد، `false` برمی‌گردد و هیچ پیامکی ارسال نمی‌شود. بنابراین
-   * حتی با تلاش مجدد ثبت‌نام/ارسال، پیامک تکراری نمی‌رود. خطای سرویس پیامک
-   * فقط لاگ می‌شود.
+   * متن پیامک ثابت است (بدون قالب و بدون نام آرایشگر) و از مسیر ارسال
+   * گروهی `sendBulk` می‌رود. `claimFreeTrialSms` یک claim اتمیک انجام
+   * می‌دهد: اگر همین اشتراک قبلاً پیامک داشته باشد، `false` برمی‌گردد و
+   * هیچ پیامکی ارسال نمی‌شود. بنابراین حتی با تلاش مجدد ثبت‌نام/ارسال،
+   * پیامک تکراری نمی‌رود. خطای سرویس پیامک فقط لاگ می‌شود.
    */
   private sendPublicPageFreeTrialSms(user: User, subscription: { id: string }) {
     void Promise.resolve(
@@ -589,12 +591,11 @@ export class AuthService {
 
         return this.bookingSmsService?.sendPublicPageFreeTrialToBarber?.(
           user.phone,
-          { barberName: user.fullName },
         );
       })
       .catch(error => {
         this.logger.warn(
-          `ارسال پیامک «فعال‌شدن دورهٔ رایگان پروفایل اختصاصی» برای کاربر ${user.id} ناموفق بود: ${String(error)}`,
+          `ارسال پیامک خوش‌آمد ثبت‌نام برای کاربر ${user.id} ناموفق بود: ${String(error)}`,
         );
       });
   }
