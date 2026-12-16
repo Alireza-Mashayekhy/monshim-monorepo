@@ -1,6 +1,7 @@
 import { CalendarSearch, MapPin, ReceiptText, Star } from 'lucide-react';
 import type { Metadata } from 'next';
 import Image from 'next/image';
+import Link from 'next/link';
 
 import CtaSection from '@/components/marketing/cta-section';
 import FaqSection from '@/components/marketing/faq-section';
@@ -151,13 +152,13 @@ export default function OnlineBarberBookingPage() {
             </p>
 
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
-              <a
+              <Link
                 href="/providers"
                 title="جست‌وجو و رزرو آنلاین آرایشگاه در منشیم"
                 className="inline-flex h-10.5 items-center justify-center rounded-lg bg-primary px-5 text-sm font-medium text-white transition-colors hover:bg-primary/80"
               >
                 پیدا کردن آرایشگاه
-              </a>
+              </Link>
               <a
                 href="/provider-signup"
                 title="ثبت رایگان آرایشگاه در سامانه نوبت دهی منشیم"

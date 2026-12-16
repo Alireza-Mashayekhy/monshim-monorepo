@@ -181,7 +181,7 @@ export default function MarketingFooter() {
           {/* نماد اعتماد */}
           <a
             referrerPolicy="origin"
-            href="https://trustseal.enamad.ir/?id=5928935&Code=if1sOMiUb9rYtjv8U4L54FgbRxK0XhSU"
+            href="https://trustseal.enamad.ir/?id=5928935&code=if1sOMiUb9rYtjv8U4L54FgbRxK0XhSU"
             target="_blank"
             rel="noopener noreferrer nofollow"
             title="نماد اعتماد الکترونیکی منشیم"

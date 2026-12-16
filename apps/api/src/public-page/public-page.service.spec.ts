@@ -651,6 +651,51 @@ describe('PublicPageService', () => {
     };
   }
 
+  it('فیلتر استان و شهر پیش از صفحه‌بندی و فقط روی سالن‌های واجد شرایط اعمال می‌شود', async () => {
+    const { service, barberService } = createService();
+    const province = { name: 'تهران', slug: 'tehran' };
+    const city = { name: 'تهران', slug: 'tehran-city' };
+    const cards = [
+      { id: 1, province, city },
+      { id: 2, province, city: { name: 'ری', slug: 'rey' } },
+      { id: 3, province, city },
+      { id: 4, province: { name: 'البرز', slug: 'alborz' }, city },
+    ];
+    jest.spyOn(service, 'getActiveDirectory').mockResolvedValue(
+      cards.map(card => ({
+        id: card.id,
+        slug: `salon-${card.id}`,
+        updatedAt: null,
+        quality: { bioLength: 0, portfolioCount: 0 },
+      })),
+    );
+    barberService.findPublicCards = jest.fn(async (ids: number[]) =>
+      cards.filter(card => ids.includes(card.id)),
+    );
+
+    const result = await service.getDirectoryPage(
+      2,
+      1,
+      'tehran',
+      'tehran-city',
+    );
+    expect(result.pagination).toEqual({
+      page: 2,
+      perPage: 1,
+      total: 2,
+      totalPages: 2,
+    });
+    expect(result.data.map(card => card.id)).toEqual([3]);
+    expect(
+      (await service.getDirectoryPage(1, 12, 'tehran', 'unknown')).pagination
+        .total,
+    ).toBe(0);
+    expect(await service.getDirectoryLocations()).toContainEqual({
+      province,
+      city,
+    });
+  });
+
   it('بدون اشتراک فعال، صفحه غیرفعال است حتی اگر رزروهای موفق زیاد داشته باشیم', async () => {
     const { service, bookingQb } = createService({
       profile: {

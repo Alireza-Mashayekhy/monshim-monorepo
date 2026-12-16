@@ -875,6 +875,8 @@ export class PublicPageService implements OnModuleInit {
   async getDirectoryPage(
     page = 1,
     perPage = 12,
+    province?: string,
+    city?: string,
   ): Promise<{
     data: Awaited<ReturnType<BarberService['findPublicCards']>>;
     pagination: {
@@ -885,7 +887,22 @@ export class PublicPageService implements OnModuleInit {
     };
   }> {
     const safePerPage = Math.min(Math.max(Math.trunc(perPage) || 12, 1), 48);
-    const entries = await this.getActiveDirectory();
+    let entries = await this.getActiveDirectory();
+    if (province || city) {
+      const cards = await this.barberService.findPublicCards(
+        entries.map(entry => entry.id),
+      );
+      const matchingIds = new Set(
+        cards
+          .filter(
+            card =>
+              (!province || card.province?.slug === province) &&
+              (!city || card.city?.slug === city),
+          )
+          .map(card => card.id),
+      );
+      entries = entries.filter(entry => matchingIds.has(entry.id));
+    }
     const total = entries.length;
     const totalPages = Math.max(1, Math.ceil(total / safePerPage));
     const safePage = Math.min(Math.max(Math.trunc(page) || 1, 1), totalPages);
@@ -918,6 +935,33 @@ export class PublicPageService implements OnModuleInit {
       data,
       pagination: { page: safePage, perPage: safePerPage, total, totalPages },
     };
+  }
+
+  /** مناطق دارای سالن واجد شرایط، برای کشف صفحات در sitemap. */
+  async getDirectoryLocations() {
+    const entries = await this.getActiveDirectory();
+    if (!entries.length) return [];
+    const cards = await this.barberService.findPublicCards(
+      entries.map(entry => entry.id),
+    );
+    const locations = new Map<
+      string,
+      {
+        province: { name: string; slug: string };
+        city: { name: string; slug: string } | null;
+      }
+    >();
+    for (const card of cards) {
+      if (!card.province?.slug) continue;
+      const province = card.province;
+      locations.set(`${province.slug}/`, { province, city: null });
+      if (card.city?.slug)
+        locations.set(`${province.slug}/${card.city.slug}`, {
+          province,
+          city: card.city,
+        });
+    }
+    return [...locations.values()];
   }
 
   private normalizeDiscountCode(code: string) {

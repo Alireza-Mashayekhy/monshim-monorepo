@@ -44,18 +44,26 @@ export class PublicPageController {
   /**
    * صفحه‌بندی‌شدهٔ فهرست عمومی آرایشگاه‌ها (`/providers` در فرانت) — بدون
    * نیاز به ورود، فقط پروفایل‌های تأییدشده/فعال/دارای اسلاگ و حداقل یک خدمت
-   * فعال. رشتهٔ جست‌وجو عمداً پذیرفته نمی‌شود تا سطح حمله و هزینهٔ کوئری
-   * حداقل بماند.
+   * فعال. فیلتر استان و شهر با اسلاگ و پیش از صفحه‌بندی اعمال می‌شود.
    */
   @Get('directory/page')
   getDirectoryPage(
     @Query('page') page?: string,
     @Query('perPage') perPage?: string,
+    @Query('province') province?: string,
+    @Query('city') city?: string,
   ) {
     return this.publicPageService.getDirectoryPage(
       Number(page) || 1,
       Number(perPage) || 12,
+      province,
+      city,
     );
+  }
+
+  @Get('directory/locations')
+  getDirectoryLocations() {
+    return this.publicPageService.getDirectoryLocations();
   }
 
   @Get('barber/:identifier')

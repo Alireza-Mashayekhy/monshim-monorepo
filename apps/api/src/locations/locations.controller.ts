@@ -19,6 +19,11 @@ import { LocationsService } from './locations.service';
 export class LocationsController {
   constructor(private readonly locationsService: LocationsService) {}
 
+  @Get('catalog')
+  async getCatalog() {
+    return this.locationsService.findCatalog();
+  }
+
   @Get('provinces')
   async getProvinces() {
     return this.locationsService.findAllProvinces();
