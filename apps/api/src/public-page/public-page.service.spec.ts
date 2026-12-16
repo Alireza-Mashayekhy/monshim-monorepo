@@ -661,16 +661,14 @@ describe('PublicPageService', () => {
       { id: 3, province, city },
       { id: 4, province: { name: 'البرز', slug: 'alborz' }, city },
     ];
-    jest
-      .spyOn(service, 'getActiveDirectory')
-      .mockResolvedValue(
-        cards.map(card => ({
-          id: card.id,
-          slug: `salon-${card.id}`,
-          updatedAt: null,
-          quality: { bioLength: 0, portfolioCount: 0 },
-        })),
-      );
+    jest.spyOn(service, 'getActiveDirectory').mockResolvedValue(
+      cards.map(card => ({
+        id: card.id,
+        slug: `salon-${card.id}`,
+        updatedAt: null,
+        quality: { bioLength: 0, portfolioCount: 0 },
+      })),
+    );
     barberService.findPublicCards = jest.fn(async (ids: number[]) =>
       cards.filter(card => ids.includes(card.id)),
     );
